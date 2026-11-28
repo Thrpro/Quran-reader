@@ -921,6 +921,75 @@ fn next_queued_turn(ui: &ReaderWindow, state: &Rc<RefCell<State>>) {
 /// How many redraws the window system has delivered, for `QR_TIMING`.
 static REDRAW_EVENTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// Frames the renderer has finished, from its rendering notifier. Only macOS
+/// registers one; there the display link paints without a winit redraw event.
+static FINISHED_PAINTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Whether the renderer accepted that notifier.
+static PAINT_NOTIFIER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Starts a primed turn when no redraw event started it first. With a paint
+/// notifier (macOS) it waits for the next finished frame: Slint draws on this
+/// thread, so that frame began after the turn's textures were set. It never
+/// waits longer than 400 ms. Without a notifier it starts after `wait_ms`.
+fn start_primed_turn_later(
+    weak: slint::Weak<ReaderWindow>,
+    state: Rc<RefCell<State>>,
+    queue: Arc<Queue>,
+    generation: i32,
+    painted_at: u64,
+    since: Instant,
+    wait_ms: u64,
+) {
+    slint::Timer::single_shot(Duration::from_millis(wait_ms), move || {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        {
+            let s = state.borrow();
+            if s.generation != generation || s.prime_scheduled == Some(generation) {
+                return;
+            }
+        }
+        let notifier =
+            cfg!(target_os = "macos") && PAINT_NOTIFIER.load(std::sync::atomic::Ordering::Relaxed);
+        let painted = FINISHED_PAINTS.load(std::sync::atomic::Ordering::Relaxed) > painted_at;
+        if notifier && !painted && since.elapsed() < Duration::from_millis(400) {
+            start_primed_turn_later(weak, state, queue, generation, painted_at, since, 8);
+            return;
+        }
+        let mut s = state.borrow_mut();
+        s.prime_scheduled = Some(generation);
+        let turn_ms = turn_queue::turn_ms(!s.turns.is_empty());
+        let keep_release_ms = s.drag_finish.is_some();
+        drop(s);
+        if portable_render::timing_enabled() {
+            if notifier {
+                eprintln!(
+                    "[timing] page turn primed in {:.1} ms{}",
+                    since.elapsed().as_secs_f64() * 1000.,
+                    if painted {
+                        ""
+                    } else {
+                        "; no frame finished, started anyway"
+                    }
+                );
+            } else if !cfg!(target_os = "macos") {
+                eprintln!(
+                    "[timing] page turn started without waiting for a redraw; {} redraws so far, visible {:?}",
+                    REDRAW_EVENTS.load(std::sync::atomic::Ordering::Relaxed),
+                    ui.window()
+                        .with_winit_window(|window| window.is_visible())
+                        .flatten()
+                );
+            }
+        }
+        if !keep_release_ms {
+            ui.set_turn_duration(turn_ms);
+        }
+        release_primed_turn(&ui, &state, &queue, generation);
+    });
+}
+
 /// Lets a turn move once its first frame, held at zero, has been painted.
 fn release_primed_turn(
     ui: &ReaderWindow,
@@ -1273,40 +1342,29 @@ fn apply_output(ui: &ReaderWindow, state: &Rc<RefCell<State>>, queue: &Arc<Queue
                 // its first frame. On macOS 14 and later Slint draws from a
                 // display link that never passes through that event (see
                 // i-slint-backend-winit frame_throttle/apple_display_link.rs),
-                // so two frames on a clock stand in for it. Everywhere, a turn
-                // whose redraw never comes starts anyway: waiting left it, and
-                // every key after it, stuck.
+                // so the renderer's own count of finished frames stands in for
+                // it (the first frame with new textures can take a few hundred
+                // ms there; a clock alone let the turn run, and jump, during
+                // it). Everywhere, a turn whose redraw never comes starts
+                // anyway: waiting left it, and every key after it, stuck.
                 let generation = state.borrow().generation;
-                let weak = ui.as_weak();
-                let state = state.clone();
-                let queue = queue.clone();
-                let start_after = if cfg!(target_os = "macos") { 34 } else { 250 };
-                slint::Timer::single_shot(Duration::from_millis(start_after), move || {
-                    let Some(ui) = weak.upgrade() else {
-                        return;
-                    };
-                    let mut s = state.borrow_mut();
-                    if s.generation != generation || s.prime_scheduled == Some(generation) {
-                        return;
-                    }
-                    s.prime_scheduled = Some(generation);
-                    let turn_ms = turn_queue::turn_ms(!s.turns.is_empty());
-                    let keep_release_ms = s.drag_finish.is_some();
-                    drop(s);
-                    if !cfg!(target_os = "macos") && portable_render::timing_enabled() {
-                        eprintln!(
-                            "[timing] page turn started without waiting for a redraw; {} redraws so far, visible {:?}",
-                            REDRAW_EVENTS.load(std::sync::atomic::Ordering::Relaxed),
-                            ui.window()
-                                .with_winit_window(|window| window.is_visible())
-                                .flatten()
-                        );
-                    }
-                    if !keep_release_ms {
-                        ui.set_turn_duration(turn_ms);
-                    }
-                    release_primed_turn(&ui, &state, &queue, generation);
-                });
+                let painted_at = FINISHED_PAINTS.load(std::sync::atomic::Ordering::Relaxed);
+                let start_after = if !cfg!(target_os = "macos") {
+                    250
+                } else if PAINT_NOTIFIER.load(std::sync::atomic::Ordering::Relaxed) {
+                    8
+                } else {
+                    34
+                };
+                start_primed_turn_later(
+                    ui.as_weak(),
+                    state.clone(),
+                    queue.clone(),
+                    generation,
+                    painted_at,
+                    Instant::now(),
+                    start_after,
+                );
             } else {
                 ui.set_book_image(next_book);
                 ui.set_next_book(slint::Image::default());
@@ -3337,6 +3395,30 @@ fn run() -> Result<()> {
     startup_mark("backend selected");
     let ui = ReaderWindow::new()?;
     ui.set_native_titlebar(cfg!(target_os = "macos"));
+    // Count finished frames, so a page turn can wait for its first one (see
+    // start_primed_turn_later); with QR_TIMING, report slow ones.
+    #[cfg(target_os = "macos")]
+    {
+        let mut began: Option<Instant> = None;
+        let registered = ui
+            .window()
+            .set_rendering_notifier(move |rendering, _| match rendering {
+                slint::RenderingState::BeforeRendering => began = Some(Instant::now()),
+                slint::RenderingState::AfterRendering => {
+                    let count =
+                        FINISHED_PAINTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                    if let Some(start) = began.take() {
+                        let ms = start.elapsed().as_secs_f64() * 1000.;
+                        if ms > 50. && portable_render::timing_enabled() {
+                            eprintln!("[timing] frame {count} took {ms:.1} ms to draw");
+                        }
+                    }
+                }
+                _ => {}
+            })
+            .is_ok();
+        PAINT_NOTIFIER.store(registered, std::sync::atomic::Ordering::Relaxed);
+    }
     startup_mark("window created");
     ui.on_compute_fold(|progress, width, height, single, direction, top| {
         let scene = page_animation::fold_scene(width, height, single, direction, progress, top);
