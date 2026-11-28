@@ -1897,9 +1897,13 @@ fn qa_chrome_geometry(ui: &ReaderWindow) -> Result<Value> {
     let nav_w = ui.get_nav_w();
     let brand_end = brand_x + brand_w;
     let nav_end = nav_x + nav_w;
-    let caption_start = width - 132.;
+    // macOS: the system's traffic lights sit left of the brand, and there
+    // are no app caption buttons on the right (only a 12 px margin).
+    let native = ui.get_native_titlebar();
+    let caption_start = width - if native { 12. } else { 132. };
+    let brand_range = if native { 70.0..=82.0 } else { 4.0..=12.0 };
     if (height - 28.).abs() > 0.5
-        || !(4.0..=12.0).contains(&brand_x)
+        || !brand_range.contains(&brand_x)
         || !(100.0..=200.0).contains(&brand_w)
         || ui.get_nav_count() != 3
         || nav_x < brand_end + 3.
@@ -2683,6 +2687,20 @@ impl Qa {
                         pixels.width(),
                         pixels.height(),
                     )?;
+                    // macOS keeps its own traffic-light buttons (native-titlebar),
+                    // so the app draws no caption buttons there to click.
+                    if ui.get_native_titlebar() {
+                        json_file(
+                            &self.output.join("onboarding-window-qa.json"),
+                            &json!({"passed":true,"skipped":"native title bar: the system draws the window buttons"}),
+                        )?;
+                        ui.set_onboarding_complete(true);
+                        ui.set_arabic(false);
+                        ui.set_panel("".into());
+                        self.phase = 177;
+                        self.since = Instant::now();
+                        return Ok(false);
+                    }
                     if ui
                         .window()
                         .with_winit_window(|w| w.is_maximized())
