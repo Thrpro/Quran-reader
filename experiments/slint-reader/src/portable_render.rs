@@ -205,14 +205,7 @@ impl Renderer {
             4 * 1024 * 1024,
         )
         .ok();
-        // Page labels use Segoe UI where Windows provides it, as today.
-        let ui = std::env::var_os("WINDIR")
-            .map(|dir| {
-                std::path::PathBuf::from(dir)
-                    .join("Fonts")
-                    .join("segoeui.ttf")
-            })
-            .and_then(|path| Font::load(&path, 8 * 1024 * 1024).ok());
+        let ui = label_font();
         let mut header_glyphs = BTreeMap::new();
         if let Some(font) = &header_font {
             let map: BTreeMap<String, String> =
@@ -1191,6 +1184,56 @@ impl Renderer {
             }
         }
     }
+}
+
+/// The font for page labels (surah name in English, juz, hizb, page number).
+/// Windows keeps Segoe UI. Elsewhere the first system font that has Latin,
+/// Arabic and Arabic-Indic digits is used, else the first that loads at all:
+/// without one, macOS and Linux pages had no page numbers.
+fn label_font() -> Option<Font> {
+    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+    if let Some(dir) = std::env::var_os("WINDIR") {
+        candidates.push(
+            std::path::PathBuf::from(dir)
+                .join("Fonts")
+                .join("segoeui.ttf"),
+        );
+    }
+    for path in [
+        "/System/Library/Fonts/SFArabic.ttf",
+        "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+        "/Library/Fonts/Arial Unicode.ttf",
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+    ] {
+        candidates.push(path.into());
+    }
+    let mut partial = None;
+    for path in candidates {
+        let Ok(font) = Font::load(&path, 32 * 1024 * 1024) else {
+            continue;
+        };
+        let full = ['a', '1', '\u{062C}', '\u{0661}']
+            .iter()
+            .all(|&c| font.glyph_for(c).is_some());
+        if full {
+            if timing_enabled() {
+                eprintln!("[timing] page labels use {}", path.display());
+            }
+            return Some(font);
+        }
+        if partial.is_none() {
+            partial = Some((path, font));
+        }
+    }
+    let (path, font) = partial?;
+    if timing_enabled() {
+        eprintln!("[timing] page labels use {} (no Arabic)", path.display());
+    }
+    Some(font)
 }
 
 /// A label's glyphs in visual order. In a right-to-left label, numbers keep
