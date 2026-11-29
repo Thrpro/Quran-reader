@@ -632,6 +632,8 @@ struct State {
     prefetch_bytes: usize,
     prime_scheduled: Option<i32>,
     settle_scheduled: Option<i32>,
+    #[cfg(target_os = "macos")]
+    pace_first_turn: bool,
     drag_finish: Option<(bool, u32)>,
     book_turns: u64,
     primed_turns: u64,
@@ -750,6 +752,8 @@ fn request_render_with_intent(
     }
     ui.set_hover_rects(ModelRc::new(VecModel::from(Vec::<HoverRect>::new())));
     ui.set_turn_running(false);
+    #[cfg(target_os = "macos")]
+    ui.set_paced_turn_progress(-1.);
     ui.set_turn_priming(false);
     ui.set_previous_book(slint::Image::default());
     ui.set_next_book(slint::Image::default());
@@ -921,75 +925,6 @@ fn next_queued_turn(ui: &ReaderWindow, state: &Rc<RefCell<State>>) {
 /// How many redraws the window system has delivered, for `QR_TIMING`.
 static REDRAW_EVENTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// Frames the renderer has finished, from its rendering notifier. Only macOS
-/// registers one; there the display link paints without a winit redraw event.
-static FINISHED_PAINTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// Whether the renderer accepted that notifier.
-static PAINT_NOTIFIER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Starts a primed turn when no redraw event started it first. With a paint
-/// notifier (macOS) it waits for the next finished frame: Slint draws on this
-/// thread, so that frame began after the turn's textures were set. It never
-/// waits longer than 400 ms. Without a notifier it starts after `wait_ms`.
-fn start_primed_turn_later(
-    weak: slint::Weak<ReaderWindow>,
-    state: Rc<RefCell<State>>,
-    queue: Arc<Queue>,
-    generation: i32,
-    painted_at: u64,
-    since: Instant,
-    wait_ms: u64,
-) {
-    slint::Timer::single_shot(Duration::from_millis(wait_ms), move || {
-        let Some(ui) = weak.upgrade() else {
-            return;
-        };
-        {
-            let s = state.borrow();
-            if s.generation != generation || s.prime_scheduled == Some(generation) {
-                return;
-            }
-        }
-        let notifier =
-            cfg!(target_os = "macos") && PAINT_NOTIFIER.load(std::sync::atomic::Ordering::Relaxed);
-        let painted = FINISHED_PAINTS.load(std::sync::atomic::Ordering::Relaxed) > painted_at;
-        if notifier && !painted && since.elapsed() < Duration::from_millis(400) {
-            start_primed_turn_later(weak, state, queue, generation, painted_at, since, 8);
-            return;
-        }
-        let mut s = state.borrow_mut();
-        s.prime_scheduled = Some(generation);
-        let turn_ms = turn_queue::turn_ms(!s.turns.is_empty());
-        let keep_release_ms = s.drag_finish.is_some();
-        drop(s);
-        if portable_render::timing_enabled() {
-            if notifier {
-                eprintln!(
-                    "[timing] page turn primed in {:.1} ms{}",
-                    since.elapsed().as_secs_f64() * 1000.,
-                    if painted {
-                        ""
-                    } else {
-                        "; no frame finished, started anyway"
-                    }
-                );
-            } else if !cfg!(target_os = "macos") {
-                eprintln!(
-                    "[timing] page turn started without waiting for a redraw; {} redraws so far, visible {:?}",
-                    REDRAW_EVENTS.load(std::sync::atomic::Ordering::Relaxed),
-                    ui.window()
-                        .with_winit_window(|window| window.is_visible())
-                        .flatten()
-                );
-            }
-        }
-        if !keep_release_ms {
-            ui.set_turn_duration(turn_ms);
-        }
-        release_primed_turn(&ui, &state, &queue, generation);
-    });
-}
-
 /// Lets a turn move once its first frame, held at zero, has been painted.
 fn release_primed_turn(
     ui: &ReaderWindow,
@@ -1037,6 +972,43 @@ fn sample_turn_progress(ui: &ReaderWindow, state: &Rc<RefCell<State>>, generatio
     });
 }
 
+// Advance at most one 60 Hz step per timer callback. A Metal compilation
+// can block the main thread, including this timer and the display link.
+// Dropping that time gives the next draw the next fold position.
+#[cfg(target_os = "macos")]
+fn advance_paced_turn(
+    ui: &ReaderWindow,
+    state: &Rc<RefCell<State>>,
+    generation: i32,
+    duration_ms: u64,
+    elapsed_ms: u64,
+    finish: impl FnOnce(&ReaderWindow) + 'static,
+) {
+    let weak = ui.as_weak();
+    let state = state.clone();
+    if elapsed_ms == duration_ms {
+        slint::Timer::single_shot(Duration::from_millis(10), move || {
+            if let Some(ui) = weak.upgrade() {
+                finish(&ui);
+            }
+        });
+        return;
+    }
+    let step = 16.min(duration_ms - elapsed_ms);
+    slint::Timer::single_shot(Duration::from_millis(step), move || {
+        if let Some(ui) = weak.upgrade()
+            && state.borrow().generation == generation
+            && ui.get_turn_running()
+        {
+            let elapsed_ms = elapsed_ms + step;
+            let t = elapsed_ms as f32 / duration_ms as f32;
+            // Cubic ease-out closely follows the declarative turn curve.
+            ui.set_paced_turn_progress(1. - (1. - t).powi(3));
+            advance_paced_turn(&ui, &state, generation, duration_ms, elapsed_ms, finish);
+        }
+    });
+}
+
 fn settle_turn(ui: &ReaderWindow, state: &Rc<RefCell<State>>, queue: &Arc<Queue>) {
     if ui.get_turn_priming() || ui.get_drag_active() || !ui.get_turn_running() {
         return;
@@ -1047,48 +1019,66 @@ fn settle_turn(ui: &ReaderWindow, state: &Rc<RefCell<State>>, queue: &Arc<Queue>
         return;
     }
     s.settle_scheduled = Some(generation);
+    #[cfg(target_os = "macos")]
+    let pace = s.pace_first_turn && s.drag_finish.is_none();
     let (commit, original) = s.drag_finish.take().unwrap_or((true, 0));
     drop(s);
+    let duration_ms = if commit {
+        ui.get_turn_duration().max(0) as u64
+    } else {
+        180
+    };
     #[cfg(target_os = "macos")]
-    sample_turn_progress(ui, state, generation);
-    let weak = ui.as_weak();
-    let state = state.clone();
+    {
+        if pace {
+            ui.set_paced_turn_progress(0.);
+        }
+        sample_turn_progress(ui, state, generation);
+    }
+    let finish_state = state.clone();
     let queue = queue.clone();
-    slint::Timer::single_shot(
-        Duration::from_millis(if commit {
-            ui.get_turn_duration().max(0) as u64 + 10
+    let finish = move |ui: &ReaderWindow| {
+        if finish_state.borrow().generation != generation || !ui.get_turn_running() {
+            return;
+        }
+        ui.set_book_image(if commit {
+            ui.get_next_book()
         } else {
-            190
-        }),
-        move || {
-            if let Some(ui) = weak.upgrade()
-                && state.borrow().generation == generation
-                && ui.get_turn_running()
-            {
-                ui.set_book_image(if commit {
-                    ui.get_next_book()
-                } else {
-                    ui.get_previous_book()
-                });
-                ui.set_rendered_page(if commit {
-                    ui.get_turn_target_page()
-                } else {
-                    original as i32
-                });
-                ui.set_turn_running(false);
-                ui.set_turn_priming(false);
-                ui.set_drag_canceling(false);
-                ui.set_previous_book(slint::Image::default());
-                ui.set_next_book(slint::Image::default());
-                ui.set_render_busy(false);
-                if commit {
-                    next_queued_turn(&ui, &state);
-                } else {
-                    set_page(&ui, &state, &queue, original, None);
-                }
-            }
-        },
-    );
+            ui.get_previous_book()
+        });
+        ui.set_rendered_page(if commit {
+            ui.get_turn_target_page()
+        } else {
+            original as i32
+        });
+        ui.set_turn_running(false);
+        #[cfg(target_os = "macos")]
+        if pace {
+            finish_state.borrow_mut().pace_first_turn = false;
+            ui.set_paced_turn_progress(-1.);
+        }
+        ui.set_turn_priming(false);
+        ui.set_drag_canceling(false);
+        ui.set_previous_book(slint::Image::default());
+        ui.set_next_book(slint::Image::default());
+        ui.set_render_busy(false);
+        if commit {
+            next_queued_turn(ui, &finish_state);
+        } else {
+            set_page(ui, &finish_state, &queue, original, None);
+        }
+    };
+    #[cfg(target_os = "macos")]
+    if pace {
+        advance_paced_turn(ui, state, generation, duration_ms, 0, finish);
+        return;
+    }
+    let weak = ui.as_weak();
+    slint::Timer::single_shot(Duration::from_millis(duration_ms + 10), move || {
+        if let Some(ui) = weak.upgrade() {
+            finish(&ui);
+        }
+    });
 }
 
 /// Make the page raster transparent outside its rounded paper frame, so the
@@ -1342,29 +1332,40 @@ fn apply_output(ui: &ReaderWindow, state: &Rc<RefCell<State>>, queue: &Arc<Queue
                 // its first frame. On macOS 14 and later Slint draws from a
                 // display link that never passes through that event (see
                 // i-slint-backend-winit frame_throttle/apple_display_link.rs),
-                // so the renderer's own count of finished frames stands in for
-                // it (the first frame with new textures can take a few hundred
-                // ms there; a clock alone let the turn run, and jump, during
-                // it). Everywhere, a turn whose redraw never comes starts
-                // anyway: waiting left it, and every key after it, stuck.
+                // so two frames on a clock stand in for it. Everywhere, a turn
+                // whose redraw never comes starts anyway: waiting left it, and
+                // every key after it, stuck.
                 let generation = state.borrow().generation;
-                let painted_at = FINISHED_PAINTS.load(std::sync::atomic::Ordering::Relaxed);
-                let start_after = if !cfg!(target_os = "macos") {
-                    250
-                } else if PAINT_NOTIFIER.load(std::sync::atomic::Ordering::Relaxed) {
-                    8
-                } else {
-                    34
-                };
-                start_primed_turn_later(
-                    ui.as_weak(),
-                    state.clone(),
-                    queue.clone(),
-                    generation,
-                    painted_at,
-                    Instant::now(),
-                    start_after,
-                );
+                let weak = ui.as_weak();
+                let state = state.clone();
+                let queue = queue.clone();
+                let start_after = if cfg!(target_os = "macos") { 34 } else { 250 };
+                slint::Timer::single_shot(Duration::from_millis(start_after), move || {
+                    let Some(ui) = weak.upgrade() else {
+                        return;
+                    };
+                    let mut s = state.borrow_mut();
+                    if s.generation != generation || s.prime_scheduled == Some(generation) {
+                        return;
+                    }
+                    s.prime_scheduled = Some(generation);
+                    let turn_ms = turn_queue::turn_ms(!s.turns.is_empty());
+                    let keep_release_ms = s.drag_finish.is_some();
+                    drop(s);
+                    if !cfg!(target_os = "macos") && portable_render::timing_enabled() {
+                        eprintln!(
+                            "[timing] page turn started without waiting for a redraw; {} redraws so far, visible {:?}",
+                            REDRAW_EVENTS.load(std::sync::atomic::Ordering::Relaxed),
+                            ui.window()
+                                .with_winit_window(|window| window.is_visible())
+                                .flatten()
+                        );
+                    }
+                    if !keep_release_ms {
+                        ui.set_turn_duration(turn_ms);
+                    }
+                    release_primed_turn(&ui, &state, &queue, generation);
+                });
             } else {
                 ui.set_book_image(next_book);
                 ui.set_next_book(slint::Image::default());
@@ -2070,7 +2071,7 @@ impl Qa {
                     drop(s);
                     json_file(
                         &self.output.join("motion-qa.json"),
-                        &json!({"passed":true,"applicationRedraws":state.borrow().turn_redraw_intervals.len()+1,"redrawIntervalsMs":state.borrow().turn_redraw_intervals,"progressSamples":state.borrow().turn_progress_samples,"monitorRefreshMillihertz":state.borrow().turn_monitor_millihertz,"perFrameWorkerCompositions":0,"retainedNativeTextures":2,"clock":"Slint declarative animation, monitor-aware Winit redraw throttle","scope":"Application redraw requests, not measured monitor presentation FPS"}),
+                        &json!({"passed":true,"applicationRedraws":state.borrow().turn_redraw_intervals.len()+1,"redrawIntervalsMs":state.borrow().turn_redraw_intervals,"progressSamples":state.borrow().turn_progress_samples,"monitorRefreshMillihertz":state.borrow().turn_monitor_millihertz,"perFrameWorkerCompositions":0,"retainedNativeTextures":2,"clock":if cfg!(target_os = "macos") && !self.software_rendering {"First automatic GPU turn uses bounded Slint timer steps; later turns use the declarative animation"} else {"Slint declarative animation, monitor-aware Winit redraw throttle"},"scope":if cfg!(target_os = "macos") {"Slint timer samples on the main thread"} else {"Application redraw requests, not measured monitor presentation FPS"}}),
                     )?;
                     self.maximized_start_page = state.borrow().page;
                     ui.window()
@@ -3395,30 +3396,6 @@ fn run() -> Result<()> {
     startup_mark("backend selected");
     let ui = ReaderWindow::new()?;
     ui.set_native_titlebar(cfg!(target_os = "macos"));
-    // Count finished frames, so a page turn can wait for its first one (see
-    // start_primed_turn_later); with QR_TIMING, report slow ones.
-    #[cfg(target_os = "macos")]
-    {
-        let mut began: Option<Instant> = None;
-        let registered = ui
-            .window()
-            .set_rendering_notifier(move |rendering, _| match rendering {
-                slint::RenderingState::BeforeRendering => began = Some(Instant::now()),
-                slint::RenderingState::AfterRendering => {
-                    let count =
-                        FINISHED_PAINTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-                    if let Some(start) = began.take() {
-                        let ms = start.elapsed().as_secs_f64() * 1000.;
-                        if ms > 50. && portable_render::timing_enabled() {
-                            eprintln!("[timing] frame {count} took {ms:.1} ms to draw");
-                        }
-                    }
-                }
-                _ => {}
-            })
-            .is_ok();
-        PAINT_NOTIFIER.store(registered, std::sync::atomic::Ordering::Relaxed);
-    }
     startup_mark("window created");
     ui.on_compute_fold(|progress, width, height, single, direction, top| {
         let scene = page_animation::fold_scene(width, height, single, direction, progress, top);
@@ -3450,6 +3427,8 @@ fn run() -> Result<()> {
         prefetch_bytes: 0,
         prime_scheduled: None,
         settle_scheduled: None,
+        #[cfg(target_os = "macos")]
+        pace_first_turn: !software_rendering,
         drag_finish: None,
         book_turns: 0,
         page: 1,
