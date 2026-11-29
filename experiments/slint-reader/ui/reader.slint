@@ -627,8 +627,11 @@ export component ReaderWindow inherits Window {
  out property <float> fold-back-x: root.fold.back_x; out property <float> fold-back-y: root.fold.back_y; out property <float> fold-back-angle: root.fold.back_angle;
  // Slint drives the retained textures on its monitor-aware animation clock.
  // No worker raster, UI upload or application timer is needed for each frame.
- out property <float> turn-progress: root.turn-priming ? 0 : root.drag-active ? root.drag-progress : root.drag-canceling ? 0 : root.turn-running ? 1 : 0;
- animate turn-progress { duration: root.drag-active ? 0ms : root.drag-canceling ? 180ms : root.turn-running ? root.turn-duration : 0ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+ // The first macOS GPU turn can advance on a clock that drops stalled time.
+ in property <float> paced-turn-progress: -1;
+ out property <float> turn-progress: root.turn-running && root.paced-turn-progress >= 0 ? root.paced-turn-progress : root.animated-turn-progress;
+ private property <float> animated-turn-progress: root.turn-priming ? 0 : root.drag-active ? root.drag-progress : root.drag-canceling ? 0 : root.turn-running ? 1 : 0;
+ animate animated-turn-progress { duration: root.drag-active ? 0ms : root.drag-canceling ? 180ms : root.turn-running ? root.turn-duration : 0ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
  in-out property <bool> window-maximized: false;
  in-out property <int> presented-theme: 0;
  in-out property <float> theme-phase: 1;
