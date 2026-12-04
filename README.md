@@ -203,7 +203,7 @@ Still in progress:
 
 ## Build from source
 
-You need Rust 1.92 or newer and the Windows x64 MSVC linker and SDK.
+You need Rust 1.95 or newer and the Windows x64 MSVC linker and SDK.
 
 ```powershell
 cd experiments/slint-reader

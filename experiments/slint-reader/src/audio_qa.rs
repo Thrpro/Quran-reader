@@ -14,6 +14,7 @@ use std::{
 };
 
 slint::slint! {
+    #[edition = "1.19"]
     export component AudioProbe inherits Window {
         title: "Offline recitation verification";
         preferred-width: 460px;
