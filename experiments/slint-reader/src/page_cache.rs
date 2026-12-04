@@ -1,7 +1,9 @@
 //! At most two adjacent native rasters. Values never leave their COM thread.
 use std::collections::VecDeque;
 
-pub const MAX_BYTES: usize = 24 * 1024 * 1024;
+/// Room for both neighbours of a full-size book at 2× (27 MB each), so turns
+/// in a Retina or 4K-at-200% full-screen window start from a prepared page.
+pub const MAX_BYTES: usize = 64 * 1024 * 1024;
 pub struct Cache<K, V> {
     entries: VecDeque<(K, V, usize)>,
     bytes: usize,

@@ -632,14 +632,19 @@ impl Engine {
                 .collect());
         }
         let hits = match mode {
-            0 if query.trim().is_empty() => self.resources.browse_surahs(query)?,
+            0 if query.trim().is_empty() => {
+                crate::surah_search::browse_surahs(&mut self.resources, query)?
+            }
             0 if crate::page_number(query).is_some_and(|n| n <= 114) => {
-                let mut hits = self.resources.browse_surahs(query)?;
-                hits.extend(self.resources.browse_search(query)?);
+                let mut hits = crate::surah_search::browse_surahs(&mut self.resources, query)?;
+                hits.extend(crate::surah_search::browse_search(
+                    &mut self.resources,
+                    query,
+                )?);
                 hits
             }
-            0 => self.resources.browse_search(query)?,
-            1 => self.resources.browse_surahs(query)?,
+            0 => crate::surah_search::browse_search(&mut self.resources, query)?,
+            1 => crate::surah_search::browse_surahs(&mut self.resources, query)?,
             3 => self.resources.browse_sections(SearchKind::Juz, query)?,
             4 => self.resources.browse_sections(SearchKind::Hizb, query)?,
             5 => self.resources.browse_sections(SearchKind::Rub, query)?,

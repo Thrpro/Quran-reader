@@ -104,6 +104,7 @@ mod render;
 #[path = "portable/render.rs"]
 mod render;
 mod shortcuts;
+mod surah_search;
 mod theme;
 mod turn_queue;
 // The portable page renderer: HarfRust shaping, Skrifa outlines, tiny-skia.
@@ -1257,7 +1258,7 @@ fn apply_output(ui: &ReaderWindow, state: &Rc<RefCell<State>>, queue: &Arc<Queue
                 && s.last["singlePage"].as_bool() == Some(r.single_page)
                 && s.requested
                     .is_some_and(|view| ui.get_presented_theme() == view.style.theme as i32)
-                && r.rgba.len().saturating_mul(3) <= 48 * 1024 * 1024;
+                && page_animation::turn_raster_fits(r.rgba.len());
             let mut buffer = SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
                 &r.rgba,
                 r.pixel_width,

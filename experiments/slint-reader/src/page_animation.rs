@@ -76,6 +76,19 @@ impl Surface {
     }
 }
 
+/// The largest book raster a page turn retains. A turn keeps the old and new
+/// book as two textures for its whole length. The layout caps a page at 1120
+/// DIP high, so the largest two-page book is about 1508 × 1124 DIP: 27 MB at
+/// 2× (Retina full screen, 4K at 200%) and 61 MB at 3×. The earlier 16 MB
+/// limit was set for the retired software fold. It turned off every turn in a
+/// Retina full-screen window, whose book is just over 16 MB while a normal
+/// window's is just under.
+pub const MAX_TURN_RASTER_BYTES: usize = 64 * 1024 * 1024;
+
+pub fn turn_raster_fits(bytes: usize) -> bool {
+    bytes > 0 && bytes <= MAX_TURN_RASTER_BYTES
+}
+
 pub fn eased(t: f32) -> f32 {
     let t = t.clamp(0., 1.);
     t * t * t * (t * (t * 6. - 15.) + 10.)
@@ -249,6 +262,31 @@ pub fn blend(old: &Surface, new: &Surface, p: f32, from: u32, to: u32) -> Vec<u8
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Bytes of a book raster as the renderers size it: the book plus a 2 DIP
+    /// margin on each side, at the display's density.
+    fn book_bytes(book_w: f32, book_h: f32, scale: f32) -> usize {
+        let w = ((book_w + 4.) * scale).ceil() as usize;
+        let h = ((book_h + 4.) * scale).ceil() as usize;
+        w * h * 4
+    }
+    #[test]
+    fn full_screen_books_keep_their_turn() {
+        // The tester's case: a 13" MacBook Air (1470 × 956 DIP at 2×) in full
+        // screen. Its book is about 1268 × 948 DIP, over the old 16 MB limit.
+        let mac_full = book_bytes(1268., 948., 2.);
+        assert!(mac_full > 16 * 1024 * 1024);
+        assert!(turn_raster_fits(mac_full));
+        // The largest book the layout draws (1120 DIP high), up to 3×.
+        let largest = (1120. * 617. / 919. * 2., 1120.);
+        for scale in [1., 1.25, 1.5, 1.75, 2., 2.5, 3.] {
+            assert!(
+                turn_raster_fits(book_bytes(largest.0, largest.1, scale)),
+                "a full-size book at {scale}× must still turn"
+            );
+        }
+        assert!(!turn_raster_fits(0));
+        assert!(!turn_raster_fits(MAX_TURN_RASTER_BYTES + 1));
+    }
     fn face(value: u8) -> Surface {
         Surface {
             pixels: Arc::new(vec![value; 64 * 80 * 4]),
