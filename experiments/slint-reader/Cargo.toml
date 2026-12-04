@@ -2,7 +2,7 @@
 name = "quran-slint-reader-prototype"
 version = "0.20.0"
 edition = "2024"
-rust-version = "1.92"
+rust-version = "1.95"
 license = "MIT"
 publish = false
 build = "build.rs"
@@ -14,13 +14,13 @@ qa = []
 native-audio = []
 
 [dependencies]
-slint = { version = "=1.18.1", default-features = false, features = ["std", "backend-winit", "renderer-skia", "accessibility", "compat-1-18", "unstable-winit-030"] }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-skia", "accessibility", "compat-1-18", "unstable-winit-030"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 unicode-normalization = "0.1"
 html-escape = "0.2"
-harfrust = "=0.14.0"
-skrifa = "0.44"
+harfrust = "=0.16.2"
+skrifa = "0.50"
 tiny-skia = "0.12"
 png = "0.18"
 # The portable recitation engine (src/recitation): MP3 decoding, sound output
@@ -56,7 +56,7 @@ windows = { version = "0.62", features = [
 libc = "0.2"
 
 [build-dependencies]
-slint-build = "=1.18.1"
+slint-build = "=1.19.1"
 
 [profile.release]
 opt-level = "s"

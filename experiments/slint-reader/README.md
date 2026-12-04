@@ -1,6 +1,6 @@
 # Slint reader prototype 0.18
 
-A separate Windows prototype using Slint 1.18.1 controls and the unchanged native DirectWrite/Direct2D Quran renderer. It does not replace the production reader or migrate its profile.
+A separate Windows prototype using Slint 1.19.1 controls and the unchanged native DirectWrite/Direct2D Quran renderer. It does not replace the production reader or migrate its profile.
 
 ## Run
 
@@ -30,7 +30,7 @@ The render worker owns its COM apartment/resources. Only pixels, coordinates and
 
 The app selects winit/skia, which uses the GPU and falls back to software by itself when no GPU surface can start. `--renderer software` starts the app without the GPU for that run; it is no longer offered in Options, and a choice saved by an earlier build is cleared. An earlier automatic GPU presentation path consumed about one CPU core while idle on this PC. That did not reproduce in 0.13 testing, but its original cause was never found, so the override stays. See the 0.13 notes for measurements.
 
-Build with Rust 1.92+, the Windows x64 MSVC linker/SDK and sibling native sources. Use Cargo build/test/clippy with --release --locked --target x86_64-pc-windows-msvc; strict Clippy uses --all-targets -- -D warnings.
+Build with Rust 1.95+, the Windows x64 MSVC linker/SDK and sibling native sources. Use Cargo build/test/clippy with --release --locked --target x86_64-pc-windows-msvc; strict Clippy uses --all-targets -- -D warnings.
 
 --qa-output <new-directory> runs eight reading cases and exact native/composed RGBA comparisons, real hits/search and overlay geometry. Four application scale overrides exercise 100/125/150/200%; these are not physical mixed-monitor DPI tests. --qa-audio <new-directory> <original-r92-s112-bundle> checks muted offline native decoding. --qa-player <new-directory> <original-r92-s112-bundle> checks actual main-window callbacks/player/study. Fixed original recording hashes are required; fresh isolated copies prevent network fallback. See recorded delivery reports for outcomes.
 
