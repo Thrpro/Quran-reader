@@ -923,7 +923,6 @@ fn next_queued_turn(ui: &ReaderWindow, state: &Rc<RefCell<State>>) {
     }
 }
 
-/// How many redraws the window system has delivered, for `QR_TIMING`.
 /// Search results added to the panel at a time (and by each Show more).
 const RESULT_PAGE: usize = 80;
 
@@ -936,6 +935,7 @@ fn search_entry(hit: &SearchResult) -> SearchEntry {
     }
 }
 
+/// How many redraws the window system has delivered, for `QR_TIMING`.
 static REDRAW_EVENTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Lets a turn move once its first frame, held at zero, has been painted.

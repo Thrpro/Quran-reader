@@ -321,11 +321,20 @@ impl Audio {
         let session = self.session.as_ref()?;
         let frame = self.shared.lock().audible()?;
         let inner = session.state.lock();
-        let anchor = inner.anchors.iter().rev().find(|a| a.frame <= frame)?;
+        // The stretcher starts each run half a window before its anchor (see
+        // Stretch::new), so right after a start or seek the first queued frame
+        // can lie just before the first anchor. While paused it stays there:
+        // count it as the anchor itself rather than reporting no position.
+        let anchor = inner
+            .anchors
+            .iter()
+            .rev()
+            .find(|a| a.frame <= frame)
+            .or_else(|| inner.anchors.first())?;
         let rate = self.output.as_ref()?.sample_rate as f64;
         Some((
             anchor.item,
-            anchor.ms + (frame - anchor.frame) / rate * 1000.,
+            anchor.ms + (frame - anchor.frame).max(0.) / rate * 1000.,
         ))
     }
 

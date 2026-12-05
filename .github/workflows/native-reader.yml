@@ -14,21 +14,25 @@ on:
     paths:
       - 'experiments/slint-reader/**'
       - 'windows/QuranMushaf.Native/**'
+      - 'public-qul/**'
       - '.github/workflows/native-reader.yml'
   pull_request:
     branches: [main]
     paths:
       - 'experiments/slint-reader/**'
       - 'windows/QuranMushaf.Native/**'
+      - 'public-qul/**'
       - '.github/workflows/native-reader.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A newer commit on a pull request replaces its older run. Pushes to main,
+# manual runs and tags each keep their own run and result.
 concurrency:
-  group: native-${{ github.ref }}
-  cancel-in-progress: true
+  group: native-${{ github.event_name == 'pull_request' && github.ref || format('{0}-{1}', github.event_name, github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always

@@ -1,0 +1,46 @@
+name: Dependency advisories
+
+# Checks the reader's locked dependencies against the RustSec advisory database
+# every week, so a new advisory is noticed even when no reader code changes.
+# The full check (licences and sources too) runs with every reader build in
+# reader-linux-macos.yml.
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  READER: experiments/slint-reader
+  # Pinned cargo-deny 0.22.3, as in reader-linux-macos.yml.
+  CARGO_DENY_URL: https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz
+  CARGO_DENY_SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+
+jobs:
+  advisories:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # cargo-deny reads the dependency graph with cargo.
+      - name: Set up Rust
+        run: |
+          rustup toolchain install 1.99.0 --profile minimal --no-self-update
+          rustup default 1.99.0
+
+      - name: Check for advisories (cargo-deny)
+        working-directory: ${{ env.READER }}
+        run: |
+          curl -fsSL "$CARGO_DENY_URL" -o "$RUNNER_TEMP/cargo-deny.tar.gz"
+          echo "$CARGO_DENY_SHA256  $RUNNER_TEMP/cargo-deny.tar.gz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/cargo-deny"
+          tar -xzf "$RUNNER_TEMP/cargo-deny.tar.gz" -C "$RUNNER_TEMP/cargo-deny"
+          deny=$(find "$RUNNER_TEMP/cargo-deny" -type f -name cargo-deny | head -n 1)
+          "$deny" --locked check --hide-inclusion-graph advisories

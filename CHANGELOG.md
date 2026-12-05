@@ -5,7 +5,8 @@ Changes to the released Quran Mushaf Reader (the native app in `experiments/slin
 ## Unreleased
 
 - Listen: choose how many times to play: once, 2, 3, 5 or 10 times, or until stopped. The choice is saved.
-- Search shows how many results were found, and **Show more** lists results past the first 80.
+- Seeking while paused now moves the clock and slider straight away, instead of when playback resumes.
+- Search shows how many results were found, and **Show more** (or Down arrow past the last row) lists results past the first 80.
 - Updated libraries: Slint 1.19.1 (Skia 0.157), HarfRust 0.16.2 and Skrifa 0.50. The Quran pages render identically.
 - Building now needs Rust 1.95 or newer.
 - Project: Dependabot and a `cargo-deny` advisory and licence check now cover the reader, and the reader is built and tested on every push to `main`. Added `CONTRIBUTING.md` and issue templates, including one for text errors.

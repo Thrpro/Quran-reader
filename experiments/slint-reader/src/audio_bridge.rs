@@ -89,6 +89,10 @@ pub struct AudioBridge {
     last_key: Option<(u32, u32)>,
     last_error: Option<String>,
     pending_seek: Option<PendingSeek>,
+    /// The first position seen in this recitation, and whether playback has
+    /// moved on from it (so some audio was actually heard).
+    first_position: Option<u64>,
+    heard: bool,
     rate: f64,
     volume: f64,
     // Audio owns its cache. Keep the apartment guard after it so media/cache
@@ -111,6 +115,8 @@ impl AudioBridge {
             last_key: None,
             last_error: None,
             pending_seek: None,
+            first_position: None,
+            heard: false,
             rate: 1.,
             volume: 1.,
             #[cfg(feature = "native-audio")]
@@ -163,7 +169,16 @@ impl AudioBridge {
         self.last_key = Some(key);
         self.last_error = None;
         self.pending_seek = None;
+        self.first_position = None;
+        self.heard = false;
         Ok(())
+    }
+
+    /// Whether this recitation actually played some audio: its position moved,
+    /// or it went on to another ayah. A range that could not play at all ends
+    /// without this, however long it took.
+    pub fn played_audio(&self) -> bool {
+        self.heard
     }
 
     /// The reciter and surah being recited, or last recited.
@@ -561,11 +576,20 @@ impl AudioBridge {
                 {
                     self.last_transport = None;
                 }
+                if self.last_key.is_some_and(|last| last != key) {
+                    self.heard = true;
+                }
                 self.last_key = Some(key);
             }
             if let Some(transport) = audio.transport()
                 && self.pending_seek.is_none()
             {
+                match self.first_position {
+                    None => self.first_position = Some(transport.position_ms),
+                    // A few decoded frames, at any speed.
+                    Some(first) if transport.position_ms > first + 100 => self.heard = true,
+                    _ => {}
+                }
                 self.last_transport = Some(transport);
             }
         }

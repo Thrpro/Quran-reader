@@ -52,9 +52,8 @@ struct Inner {
     listen_start: Cell<Option<(u32, u32)>>,
     /// Plays of the range still to come after this one; None repeats until stopped.
     repeats_left: Cell<Option<u32>>,
-    /// The play of the range under way (1 for the first) and when it began.
+    /// The play of the range under way (1 for the first).
     play_number: Cell<u32>,
-    play_began: Cell<Option<std::time::Instant>>,
     /// The latest download inventory from a background scan.
     scanned: std::sync::Arc<std::sync::Mutex<Option<Vec<audio_bridge::DownloadedSurah>>>>,
     /// Downloaded tafsir books; None when the profile folder cannot hold them.
@@ -186,7 +185,6 @@ impl Controller {
             listen_start: Cell::new(None),
             repeats_left: Cell::new(Some(0)),
             play_number: Cell::new(0),
-            play_began: Cell::new(None),
             scanned: std::sync::Arc::new(std::sync::Mutex::new(None)),
             qa,
         });
@@ -1158,7 +1156,6 @@ impl Controller {
         );
         match result {
             Ok(()) => {
-                inner.play_began.set(Some(std::time::Instant::now()));
                 Self::repeat_status(ui, inner.as_ref());
                 *inner.last_audio.borrow_mut() = None;
                 ui.set_context_open(false);
@@ -1225,13 +1222,9 @@ impl Controller {
         let Some(start) = inner.listen_start.get() else {
             return false;
         };
-        // A range that "finishes" at once (nothing could be played) is not
-        // started again, so it cannot loop.
-        if inner
-            .play_began
-            .get()
-            .is_none_or(|began| began.elapsed() < Duration::from_millis(1500))
-        {
+        // A range that ended without playing any audio is not started again,
+        // so it cannot loop. Short ayahs at high speed still repeat.
+        if !inner.audio.borrow().played_audio() {
             return false;
         }
         let left = inner.repeats_left.get();
@@ -1257,7 +1250,6 @@ impl Controller {
             Ok(()) => {
                 inner.repeats_left.set(left.map(|n| n - 1));
                 inner.play_number.set(inner.play_number.get() + 1);
-                inner.play_began.set(Some(std::time::Instant::now()));
                 Self::repeat_status(ui, inner);
                 *inner.last_audio.borrow_mut() = None;
                 true

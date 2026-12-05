@@ -1,7 +1,8 @@
 # cargo-deny checks for the released reader: known vulnerabilities, yanked
 # crates, licences and where crates come from. CI runs
 #   cargo deny check advisories licenses sources
-# (see .github/workflows/native-reader.yml). Licence notices for what ships are
+# (see .github/workflows/reader-linux-macos.yml; dependency-advisories.yml also
+# checks advisories weekly). Licence notices for what ships are
 # still collected and checked by installer/check_licenses.py.
 
 [graph]
