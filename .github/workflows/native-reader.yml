@@ -1,7 +1,7 @@
 name: Native reader
 
 # Builds, tests and packages the native (Rust + Slint) reader.
-# - Pull requests that touch the reader: build and test only.
+# - Pushes to main and pull requests that touch the reader: build and test only.
 # - Run manually, or push a tag such as v1.0.0: also package the ZIP and installer,
 #   sign them through SignPath once it is set up, and (for tags) attach them to a
 #   draft GitHub release for review.
@@ -9,7 +9,12 @@ name: Native reader
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
+    paths:
+      - 'experiments/slint-reader/**'
+      - 'windows/QuranMushaf.Native/**'
+      - '.github/workflows/native-reader.yml'
   pull_request:
     branches: [main]
     paths:
@@ -37,8 +42,8 @@ jobs:
       contents: write   # only used to attach files to a draft release for tags
       actions: read
     env:
-      SIGNING: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' && github.event_name != 'pull_request' }}
-      PACKAGE: ${{ github.event_name != 'pull_request' }}
+      SIGNING: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' && (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag') }}
+      PACKAGE: ${{ github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

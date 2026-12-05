@@ -3,7 +3,7 @@ name: Reader on Linux and macOS
 # Builds, tests and packages the Rust + Slint reader on Linux and macOS, where
 # it draws with the portable renderer and plays and downloads with the
 # portable recitation engine and tafsir library (experiments/slint-reader/PORTING.md).
-# - Pull requests that touch the reader: build and test only.
+# - Pushes to main and pull requests that touch the reader: build and test only.
 # - Run manually, or push a tag such as v1.0.0: also package an AppImage, a
 #   .deb and a .tar.gz for Linux and a .dmg for macOS (installer/unix/package.py),
 #   and (for tags) attach them to the draft GitHub release that the Windows
@@ -18,7 +18,12 @@ name: Reader on Linux and macOS
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
+    paths:
+      - 'experiments/slint-reader/**'
+      - 'windows/QuranMushaf.Native/**'
+      - '.github/workflows/reader-linux-macos.yml'
   pull_request:
     branches: [main]
     paths:
@@ -43,6 +48,9 @@ env:
   APPIMAGETOOL_SHA256: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
   RUNTIME_URL: https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
   RUNTIME_SHA256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+  # Pinned cargo-deny 0.22.3 (advisories, licences, sources; see the reader's deny.toml).
+  CARGO_DENY_URL: https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz
+  CARGO_DENY_SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
 
 jobs:
   build:
@@ -61,7 +69,7 @@ jobs:
     permissions:
       contents: write   # only used to attach files to a draft release for tags
     env:
-      PACKAGE: ${{ github.event_name != 'pull_request' }}
+      PACKAGE: ${{ github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -110,6 +118,19 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: ${{ env.READER }}
         run: cargo fmt --all -- --check
+
+      # Known vulnerabilities, yanked crates, licences and crate sources for all
+      # platforms the reader ships on (Windows included), from one Linux job.
+      - name: Check dependencies (cargo-deny)
+        if: runner.os == 'Linux'
+        working-directory: ${{ env.READER }}
+        run: |
+          curl -fsSL "$CARGO_DENY_URL" -o "$RUNNER_TEMP/cargo-deny.tar.gz"
+          echo "$CARGO_DENY_SHA256  $RUNNER_TEMP/cargo-deny.tar.gz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/cargo-deny"
+          tar -xzf "$RUNNER_TEMP/cargo-deny.tar.gz" -C "$RUNNER_TEMP/cargo-deny"
+          deny=$(find "$RUNNER_TEMP/cargo-deny" -type f -name cargo-deny | head -n 1)
+          "$deny" --locked check --hide-inclusion-graph advisories licenses sources
 
       - name: Lint
         working-directory: ${{ env.READER }}

@@ -652,8 +652,9 @@ impl Engine {
         };
         Ok(hits
             .into_iter()
+            // Text search returns every match; the panel shows them 80 at a time.
             .take(if mode == 0 && !query.trim().is_empty() {
-                80
+                usize::MAX
             } else {
                 240
             })

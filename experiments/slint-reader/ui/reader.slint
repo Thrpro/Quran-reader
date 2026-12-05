@@ -537,6 +537,8 @@ export component ReaderWindow inherits Window {
  in property <[string]> reciters; in-out property <int> reciter-index: 0;
  // 0 to the end of the surah, 1 this ayah, 2 to the end of the page, 3 the whole surah, 4 to the end of the Quran.
  in-out property <int> listen-scope: 0;
+ // Index into preferences::REPEAT_PLAYS: once, 2, 3, 5, 10 times, until stopped.
+ in-out property <int> repeat-index: 0; in property <string> repeat-status;
  in property <string> app-version;
  // Keyboard shortcuts: one row per action; capture is the row waiting for keys.
  in property <[BookmarkEntry]> shortcut-rows; in-out property <int> shortcut-capture: -1; in-out property <string> shortcut-status;
@@ -583,6 +585,8 @@ export component ReaderWindow inherits Window {
  in property <SectionChoices> sections-en; in property <SectionChoices> sections-ar;
  callback sections-needed(); callback go-section(int, int); callback jump-page(string) -> bool;
  in-out property <int> search-mode: 0; in property <bool> search-busy: false; in property <string> search-status; callback search-mode-changed(int);
+ // Matches found by a text search; results holds the first of them, and Show more asks for more.
+ in property <int> result-total: 0; callback show-more-results();
  callback focus-reading(); focus-reading => { reader-keys.focus(); }
  callback dismiss-overlays(); dismiss-overlays => { root.context-open = false; if root.panel == "study" || root.panel-return == "study" { root.close-study(); } root.panel = ""; reader-keys.focus(); }
  function open-tafsir-books() { root.panel-return = "study"; root.panel = "downloads"; root.reveal-tafsir = true; }
@@ -989,7 +993,7 @@ export component ReaderWindow inherits Window {
         }
        }
        if root.search-query != "" || root.browse-tab == 0 : HorizontalLayout {height: 18px;
-        Text {layout-order: root.arabic ? 1 : 0; horizontal-stretch: 1; text: root.search-query == "" ? (root.arabic ? "السور" : "Surahs") : (root.arabic ? "النتائج" : "Results"); color: UiColors.muted; font-size: 12px; horizontal-alignment: root.arabic ? right : left;}
+        Text {layout-order: root.arabic ? 1 : 0; horizontal-stretch: 1; text: root.search-query == "" ? (root.arabic ? "السور" : "Surahs") : root.result-total > 0 && !root.search-busy ? (root.arabic ? "النتائج (\{root.result-total})" : root.result-total == 1 ? "1 result" : "\{root.result-total} results") : (root.arabic ? "النتائج" : "Results"); color: UiColors.muted; font-size: 12px; horizontal-alignment: root.arabic ? right : left;}
         if root.search-busy : Text {layout-order: root.arabic ? 0 : 1; text: root.arabic ? "جارٍ البحث…" : "Searching…"; color: UiColors.muted; font-size: 11px;}
        }
        if root.search-query != "" || root.browse-tab == 0 : search-scroll := PanelScroll {vertical-stretch: 1; reset-key: root.search-query + root.search-mode;
@@ -1006,6 +1010,7 @@ export component ReaderWindow inherits Window {
           changed selected => {if self.selected {search-scroll.reveal(self.y, self.height);}}
           clicked => {if root.choose-result(index) {root.panel = ""; reader-keys.focus();}}
          }
+         if root.result-total > root.results.length && !root.search-busy : QuietLink {height: 30px; text: root.arabic ? "عرض المزيد (\{root.results.length} من \{root.result-total})" : "Show more (\{root.results.length} of \{root.result-total})"; hint: root.arabic ? "عرض النتائج التالية" : "Show the next results"; clicked => { root.show-more-results(); } }
          if root.results.length == 0 && root.search-status == "" : Text {height: 46px; vertical-alignment: top; text: root.search-busy ? (root.arabic ? "جارٍ البحث…" : "Searching…") : (root.arabic ? "لا توجد نتائج مطابقة." : "No matching results."); color: UiColors.muted; font-size: 13px; wrap: word-wrap; horizontal-alignment: root.arabic ? right : left;}
          if root.search-status != "" && !root.search-busy : Text {text: root.search-status; color: UiColors.muted; font-size: 12px; wrap: word-wrap; horizontal-alignment: root.arabic ? right : left;}
          Rectangle {background: transparent; vertical-stretch: 1;}
@@ -1186,6 +1191,9 @@ export component ReaderWindow inherits Window {
          ChoiceField { rtl: root.arabic; label: root.arabic ? "اختيار القارئ" : "Choose reciter"; model: root.reciters; current-index <=> root.reciter-index; enabled: root.reciters.length > 0; selected(i) => { root.reciter-changed(i); reader-keys.focus(); } }
          Text { height: 18px; text: root.arabic ? "مدى التلاوة" : "Listening range"; color: UiColors.muted; font-size: 12px; horizontal-alignment: root.arabic ? right : left; }
          ChoiceField { rtl: root.arabic; label: root.arabic ? "مدى التلاوة" : "Listening range"; model: root.arabic ? ["من الآية إلى نهاية السورة", "هذه الآية فقط", "حتى نهاية الصفحة", "السورة كاملة", "حتى نهاية القرآن"] : ["From the ayah to the end of the surah", "This ayah only", "To the end of the page", "The whole surah", "To the end of the Quran"]; current-index <=> root.listen-scope; }
+         Text { height: 18px; text: root.arabic ? "التكرار" : "Repeat"; color: UiColors.muted; font-size: 12px; horizontal-alignment: root.arabic ? right : left; }
+         ChoiceField { rtl: root.arabic; label: root.arabic ? "عدد مرات التلاوة" : "Times to play"; model: root.arabic ? ["مرة واحدة", "مرتان", "٣ مرات", "٥ مرات", "١٠ مرات", "حتى الإيقاف"] : ["Once", "2 times", "3 times", "5 times", "10 times", "Until stopped"]; current-index <=> root.repeat-index; selected(i) => { root.preferences-changed(); } }
+         if root.repeat-status != "" : Text { text: root.repeat-status; color: UiColors.muted; font-size: 12px; horizontal-alignment: root.arabic ? right : left; }
          if root.audio-active && !root.current-saved && !root.confirm-download : HorizontalLayout { height: 34px; spacing: 6px;
           Action { layout-order: root.arabic ? 1 : 0; horizontal-stretch: 1; text: root.download-busy ? (root.arabic ? "جارٍ تنزيل السورة… " : "Downloading the surah… ") + round(root.download-progress * 100) + "%" : (root.arabic ? "تنزيل تلاوة هذه السورة" : "Download this surah's recitation"); enabled: !root.download-busy; clicked => { root.confirm-download = true; } }
           Action { layout-order: root.arabic ? 0 : 1; width: 34px; quiet: true; symbol: 16; selected: root.download-info; subtle: true; text: root.arabic ? "ما فائدة التنزيل؟" : "What does downloading do?"; hint: root.download-info-text; clicked => { root.download-info = !root.download-info; } }

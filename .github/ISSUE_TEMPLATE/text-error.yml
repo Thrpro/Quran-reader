@@ -1,0 +1,68 @@
+name: Text error report
+description: A wrong or missing letter, mark, word or line in the Quran text. These reports take priority.
+title: "Text error: page "
+labels: ["text error"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Please give enough detail for the line to be found and checked against the source.
+  - type: input
+    id: page
+    attributes:
+      label: Page number
+      placeholder: "e.g. 255"
+    validations:
+      required: true
+  - type: input
+    id: line
+    attributes:
+      label: Line on the page (counting from the top)
+      placeholder: "e.g. 7"
+    validations:
+      required: true
+  - type: input
+    id: ayah
+    attributes:
+      label: Surah and ayah, if you know them
+      placeholder: "e.g. 2:255"
+  - type: textarea
+    id: problem
+    attributes:
+      label: What looks wrong, and what you expected
+    validations:
+      required: true
+  - type: dropdown
+    id: elongation
+    attributes:
+      label: Contextual letter elongation (in Options)
+      options: ["On", "Off", "Not sure"]
+    validations:
+      required: true
+  - type: dropdown
+    id: theme
+    attributes:
+      label: Theme
+      options: ["Light", "Sepia", "Dark gray", "Pure black", "Navy night"]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version and system
+      description: The version is at the bottom of Options.
+      placeholder: "e.g. 0.20.0 on Windows 11"
+    validations:
+      required: true
+  - type: dropdown
+    id: renderer
+    attributes:
+      label: Did you start the app with --renderer software?
+      options: ["No", "Yes", "Not sure"]
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot
+      description: Paste or drag a screenshot of the page here.
+    validations:
+      required: true

@@ -30,13 +30,37 @@ pub fn browse_search(resources: &mut Resources, query: &str) -> Result<Vec<Searc
             .first()
             .is_some_and(|hit| matches!(hit.kind, crate::data::SearchKind::Page))
     {
-        return Ok(hits);
+        return if hits.len() >= SHARED_TEXT_LIMIT
+            && hits
+                .iter()
+                .all(|hit| matches!(hit.kind, crate::data::SearchKind::Ayah))
+        {
+            all_text_hits(resources, query)
+        } else {
+            Ok(hits)
+        };
     }
     let exact: Vec<SearchHit> = hits
         .into_iter()
         .filter(|hit| matches!(hit.kind, crate::data::SearchKind::Surah))
         .collect();
     surah_starts(resources, &exact, &loose)
+}
+
+/// The shared text search stops after this many ayahs.
+const SHARED_TEXT_LIMIT: usize = 80;
+
+/// Every ayah a text search matches, in Quran order, for "Show more". Matching
+/// is the shared search's own (normalized and expanded text), so the first 80
+/// are the ones it returns.
+fn all_text_hits(resources: &mut Resources, query: &str) -> Result<Vec<SearchHit>> {
+    let query = normalize(query);
+    Ok(resources
+        .index()?
+        .iter()
+        .filter(|hit| hit.normalized_text.contains(&query) || hit.expanded_text.contains(&query))
+        .cloned()
+        .collect())
 }
 
 /// The surahs a name typed loosely finds. Numbers are left to the shared search.
@@ -407,5 +431,24 @@ mod tests {
         // Verse words are searched, not turned into a chapter (الحمد is not محمد).
         let words = browse_search(&mut r, "الحمد").unwrap();
         assert!(!words.is_empty() && words.iter().all(|h| h.kind == SearchKind::Ayah));
+    }
+
+    #[test]
+    fn text_search_returns_every_match_after_the_shared_first_80() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../public-qul");
+        let mut r = Resources::open(root).unwrap();
+        let shared = r.search("الله").unwrap();
+        assert_eq!(shared.len(), SHARED_TEXT_LIMIT);
+        let all = browse_search(&mut r, "الله").unwrap();
+        assert!(all.len() > 1000, "{} matches", all.len());
+        assert!(all.iter().all(|h| h.kind == SearchKind::Ayah));
+        let keys = |hits: &[SearchHit]| hits.iter().map(|h| h.key.clone()).collect::<Vec<_>>();
+        assert_eq!(keys(&all[..SHARED_TEXT_LIMIT]), keys(&shared));
+        // Fewer matches than the limit, references and surah names are unchanged.
+        assert_eq!(browse_search(&mut r, "2:255").unwrap().len(), 1);
+        assert_eq!(
+            browse_search(&mut r, "baqar").unwrap()[0].kind,
+            SearchKind::Surah
+        );
     }
 }
