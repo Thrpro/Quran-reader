@@ -33,6 +33,14 @@ body:
     validations:
       required: true
   - type: dropdown
+    id: system
+    attributes:
+      label: System
+      description: Windows draws pages with DirectWrite; Linux and macOS use a different renderer, so an error may appear on only one of them.
+      options: ["Windows", "Linux", "macOS"]
+    validations:
+      required: true
+  - type: dropdown
     id: elongation
     attributes:
       label: Contextual letter elongation (in Options)

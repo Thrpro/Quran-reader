@@ -27,18 +27,32 @@ Please open an issue before starting anything large, so the work isn't duplicate
 
 ## Building and checking
 
-You need Rust 1.95 or newer, and on Windows the x64 MSVC linker and SDK. From `experiments/slint-reader`:
+You need Rust 1.95 or newer; on Windows also the x64 MSVC linker and SDK, and on Linux the libraries listed in `.github/workflows/reader-linux-macos.yml`.
+
+The tests read the Quran metadata from `data/` at the repository root. In a fresh clone, link it to `public-qul/data` first, from the repository root (CI does the same):
+
+```powershell
+New-Item -ItemType Junction -Path data -Target public-qul\data
+```
+
+```sh
+ln -s public-qul/data data    # Linux and macOS
+```
+
+Then, from `experiments/slint-reader`, run the same checks as CI. The tests run one at a time, as in CI. On Windows:
 
 ```powershell
 cargo fmt --all -- --check
 cargo clippy --release --locked --target x86_64-pc-windows-msvc --all-targets -- -D warnings
-cargo test --release --locked --target x86_64-pc-windows-msvc
+cargo test --release --locked --target x86_64-pc-windows-msvc -- --test-threads=1
 ```
 
-The tests read the Quran metadata from `data/` at the repository root. In a fresh clone, link it to `public-qul/data` first (CI does the same):
+On Linux and macOS, the same commands without `--target x86_64-pc-windows-msvc`:
 
-```powershell
-New-Item -ItemType Junction -Path data -Target public-qul\data
+```sh
+cargo fmt --all -- --check
+cargo clippy --release --locked --all-targets -- -D warnings
+cargo test --release --locked -- --test-threads=1
 ```
 
 To check the whole app, run it with `--qa-output <new-folder>` and the `Resources` folder from a release. It compares rendered pages pixel by pixel and checks search, panels and page turns.

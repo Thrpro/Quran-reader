@@ -14,10 +14,9 @@ updates:
       development-dependencies:
         dependency-type: development
     ignore:
-      # harfbuzzjs only regenerates the pinned shaped Quran data offline; a new
-      # major version means re-checking all 604 pages, so it is upgraded by hand.
+      # harfbuzzjs only regenerates the pinned shaped Quran data offline. Any
+      # new version means re-checking all 604 pages, so it is upgraded by hand.
       - dependency-name: harfbuzzjs
-        update-types: ["version-update:semver-major"]
   # The shipped reader (Rust + Slint).
   - package-ecosystem: cargo
     directory: /experiments/slint-reader
@@ -25,11 +24,24 @@ updates:
       interval: weekly
     open-pull-requests-limit: 5
     groups:
+      # slint and slint-build must move together; neither builds alone.
+      slint:
+        patterns: ["slint*"]
       reader-minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # The windows crates must match the protected native sources in
+      # windows/QuranMushaf.Native, which are written for windows 0.62.
+      - dependency-name: "windows"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "windows-core"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
   # The older WebView2 host.
   - package-ecosystem: cargo
     directory: /windows/QuranMushaf.Rust
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: "windows"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]

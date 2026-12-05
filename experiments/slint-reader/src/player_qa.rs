@@ -46,7 +46,7 @@ impl PlayerQa {
         queue: &Queue,
         controller: &controls::Controller,
     ) -> Result<bool> {
-        if self.began.elapsed() > Duration::from_secs(45) {
+        if self.began.elapsed() > Duration::from_secs(90) {
             return Err(format!(
                 "Main player QA timed out at phase {}: {:?}",
                 self.phase,
@@ -74,11 +74,18 @@ impl PlayerQa {
                 set_page(ui, state, queue, 604, None);
                 self.next(1);
             }
+            // Repeat checks come first, in English.
             1 if ready && self.since.elapsed() > Duration::from_millis(350) => {
-                self.geometry = image_geometry(ui);
-                state.borrow_mut().context = Some(((112, 3), 604));
+                // Repeat: ayah 2 lasts 2.2 s, so about 1.1 s at 2x.
+                ui.set_arabic(false);
+                ui.invoke_preferences_changed();
+                ui.set_remember_speed(true);
+                ui.set_playback_rate(2.);
+                ui.set_listen_scope(1);
+                ui.set_repeat_index(1);
+                state.borrow_mut().context = Some(((112, 2), 604));
                 ui.invoke_play_selected();
-                self.next(2);
+                self.next(22);
             }
             2 if observed.can_seek && !observed.loading => {
                 if observed.duration_ms != 11_416
@@ -265,6 +272,66 @@ impl PlayerQa {
                 )?;
                 self.done = true;
                 return Ok(true);
+            }
+            22 if ui.get_repeat_status() == "Play 2 of 2" => self.next(23),
+            23 if observed.completed && ui.get_audio_finished() => self.next(24),
+            24 if self.since.elapsed() > Duration::from_millis(1500) => {
+                if !observed.completed || ui.get_repeat_status() != "Play 2 of 2" {
+                    return Err(format!(
+                        "\"2 times\" did not stop after the second play: {:?}, {}",
+                        observed,
+                        ui.get_repeat_status()
+                    )
+                    .into());
+                }
+                self.mark("Repeat 2 times plays a 1.1 s ayah (2x speed) twice, then stops");
+                ui.invoke_audio_end();
+                self.next(25);
+            }
+            25 if !observed.active && !controller.qa_polling() => {
+                ui.set_repeat_index(0);
+                state.borrow_mut().context = Some(((112, 2), 604));
+                ui.invoke_play_selected();
+                self.next(26);
+            }
+            26 if observed.completed && ui.get_audio_finished() => self.next(27),
+            27 if self.since.elapsed() > Duration::from_millis(1500) => {
+                if !observed.completed || !ui.get_repeat_status().is_empty() {
+                    return Err(format!("\"Once\" played again: {}", ui.get_repeat_status()).into());
+                }
+                self.mark("Repeat once plays the ayah one time");
+                ui.invoke_audio_end();
+                self.next(28);
+            }
+            28 if !observed.active && !controller.qa_polling() => {
+                ui.set_repeat_index(5);
+                state.borrow_mut().context = Some(((112, 2), 604));
+                ui.invoke_play_selected();
+                self.next(29);
+            }
+            29 if ui.get_repeat_status() == "Play 3, until stopped" => {
+                ui.invoke_audio_end();
+                self.next(30);
+            }
+            30 if !observed.active && !controller.qa_polling() => self.next(31),
+            31 if self.since.elapsed() > Duration::from_millis(1500) => {
+                if observed.active || !ui.get_repeat_status().is_empty() {
+                    return Err("End did not stop \"Until stopped\" repeating".into());
+                }
+                self.mark("Repeat until stopped keeps playing until End");
+                ui.set_repeat_index(0);
+                ui.set_remember_speed(false);
+                ui.set_playback_rate(1.);
+                ui.set_listen_scope(0);
+                ui.set_arabic(true);
+                ui.invoke_preferences_changed();
+                self.next(32);
+            }
+            32 if ready && self.since.elapsed() > Duration::from_millis(350) => {
+                self.geometry = image_geometry(ui);
+                state.borrow_mut().context = Some(((112, 3), 604));
+                ui.invoke_play_selected();
+                self.next(2);
             }
             _ => {}
         }

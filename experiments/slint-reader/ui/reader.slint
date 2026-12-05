@@ -943,7 +943,8 @@ export component ReaderWindow inherits Window {
          key-pressed(event) => {
           if event.text == Key.Escape {root.dismiss-overlays();return accept;}
           if !root.search-busy && root.results.length > 0 && (root.search-query != "" || root.browse-tab == 0) {
-           if event.text == Key.DownArrow {root.search-active-index = min(root.results.length - 1, root.search-active-index + 1);return accept;}
+           // Past the last shown result, Down shows the next ones (as Show more does).
+           if event.text == Key.DownArrow {if root.search-active-index >= root.results.length - 1 && root.result-total > root.results.length && !root.search-busy {root.show-more-results();} root.search-active-index = min(root.results.length - 1, root.search-active-index + 1);return accept;}
            if event.text == Key.UpArrow {root.search-active-index = max(0, root.search-active-index - 1);return accept;}
           }
           return reject;
@@ -1192,7 +1193,7 @@ export component ReaderWindow inherits Window {
          Text { height: 18px; text: root.arabic ? "مدى التلاوة" : "Listening range"; color: UiColors.muted; font-size: 12px; horizontal-alignment: root.arabic ? right : left; }
          ChoiceField { rtl: root.arabic; label: root.arabic ? "مدى التلاوة" : "Listening range"; model: root.arabic ? ["من الآية إلى نهاية السورة", "هذه الآية فقط", "حتى نهاية الصفحة", "السورة كاملة", "حتى نهاية القرآن"] : ["From the ayah to the end of the surah", "This ayah only", "To the end of the page", "The whole surah", "To the end of the Quran"]; current-index <=> root.listen-scope; }
          Text { height: 18px; text: root.arabic ? "التكرار" : "Repeat"; color: UiColors.muted; font-size: 12px; horizontal-alignment: root.arabic ? right : left; }
-         ChoiceField { rtl: root.arabic; label: root.arabic ? "عدد مرات التلاوة" : "Times to play"; model: root.arabic ? ["مرة واحدة", "مرتان", "٣ مرات", "٥ مرات", "١٠ مرات", "حتى الإيقاف"] : ["Once", "2 times", "3 times", "5 times", "10 times", "Until stopped"]; current-index <=> root.repeat-index; selected(i) => { root.preferences-changed(); } }
+         ChoiceField { rtl: root.arabic; label: root.arabic ? "عدد مرات التلاوة" : "Times to play"; model: root.arabic ? ["مرة واحدة", "مرتان", "3 مرات", "5 مرات", "10 مرات", "حتى الإيقاف"] : ["Once", "2 times", "3 times", "5 times", "10 times", "Until stopped"]; current-index <=> root.repeat-index; selected(i) => { root.preferences-changed(); } }
          if root.repeat-status != "" : Text { text: root.repeat-status; color: UiColors.muted; font-size: 12px; horizontal-alignment: root.arabic ? right : left; }
          if root.audio-active && !root.current-saved && !root.confirm-download : HorizontalLayout { height: 34px; spacing: 6px;
           Action { layout-order: root.arabic ? 1 : 0; horizontal-stretch: 1; text: root.download-busy ? (root.arabic ? "جارٍ تنزيل السورة… " : "Downloading the surah… ") + round(root.download-progress * 100) + "%" : (root.arabic ? "تنزيل تلاوة هذه السورة" : "Download this surah's recitation"); enabled: !root.download-busy; clicked => { root.confirm-download = true; } }
