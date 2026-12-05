@@ -1,10 +1,12 @@
-# Slint reader prototype 0.18
+# Quran Mushaf Reader (native)
 
-A separate Windows prototype using Slint 1.19.1 controls and the unchanged native DirectWrite/Direct2D Quran renderer. It does not replace the production reader or migrate its profile.
+This folder is the app that is released: Rust and Slint 1.19.1 around the unchanged native DirectWrite/Direct2D Quran renderer on Windows, and the portable HarfRust/Skia renderer on Linux and macOS (see PORTING.md). Windows builds are the official releases; the Linux and macOS packages that CI produces are previews. The version is in Cargo.toml, and release notes are in CHANGELOG.md at the repository root. The crate keeps its historical name, quran-slint-reader-prototype.
+
+The WebView2 reader at the repository root and in windows/QuranMushaf.Rust is the earlier version. The modules in windows/QuranMushaf.Native/src are shared: this app includes them by path, so a change there changes this app too.
 
 ## Run
 
-Open QuranMushaf.SlintReader.exe from the application folder. Keep the verified resource pack in Resources beside it. The matching Microsoft Visual C++ x64 runtime must already be installed; this package installs no SDK or system component. To reuse an existing verified resource pack, pass `--resources C:\path\to\Resources`. Selecting an arbitrary directory does not authenticate it. Retain the resource integrity manifest and provider notices.
+Open QuranMushaf.SlintReader.exe from the application folder. Keep the verified resource pack in Resources beside it. The Microsoft Visual C++ x64 runtime files are included beside the executable, so nothing else needs to be installed. To reuse an existing verified resource pack, pass `--resources C:\path\to\Resources`. Selecting an arbitrary directory does not authenticate it. Retain the resource integrity manifest and provider notices.
 
 ## Reading and study
 
@@ -34,11 +36,15 @@ Build with Rust 1.95+, the Windows x64 MSVC linker/SDK and sibling native source
 
 --qa-output <new-directory> runs eight reading cases and exact native/composed RGBA comparisons, real hits/search and overlay geometry. Four application scale overrides exercise 100/125/150/200%; these are not physical mixed-monitor DPI tests. --qa-audio <new-directory> <original-r92-s112-bundle> checks muted offline native decoding. --qa-player <new-directory> <original-r92-s112-bundle> checks actual main-window callbacks/player/study. Fixed original recording hashes are required; fresh isolated copies prevent network fallback. See recorded delivery reports for outcomes.
 
-Remaining work includes native fold presentation/shadow parity, onboarding/accessibility parity and physical-device qualification. Screenshots/callback tests do not certify human pointer input, IME, Narrator, hardware audio quality or displayed frame pacing. This is not a feature-complete native-reader replacement.
+Remaining work includes native fold presentation/shadow parity, onboarding/accessibility parity and physical-device qualification. Screenshots/callback tests do not certify human pointer input, IME, Narrator, hardware audio quality or displayed frame pacing. Screen-reader support for the Quran text is not done yet.
 
 ## Credit and licenses
 
 AboutSlint is reachable through About in Options. Keep framework, dependency, Rust/Skia and authentic resource notices. The experiment's MIT license does not replace their terms. Slint license: https://slint.dev/agreements/slint-royalty-free-license.pdf and https://slint.dev/faqs .
+## History
+
+The notes below record how the interface reached its current form, release by release. Newer releases are summarised in CHANGELOG.md.
+
 ## Reading interface
 
 The neutral 32-DIP title bar uses quiet menus, a redesigned book icon and vector minimize/maximize/restore/close controls. The same icon is embedded as a Windows executable resource and assigned to the native window. The SDK resource compiler is required when building; set RC to its path on another SDK installation. There is no permanent bottom bar. F11 and the labelled Full screen menu use winit borderless fullscreen; Escape closes a panel first, then exits fullscreen.

@@ -82,6 +82,8 @@ pub struct Preferences {
     pub volume: f64,
     pub remember_speed: bool,
     pub playback_rate: f64,
+    /// How many times a listening range plays: 1, 2, 3, 5 or 10; 0 repeats until stopped.
+    pub repeat_plays: u32,
     /// The UI additionally checks this against its actual reciter catalogue.
     pub reciter: usize,
     pub bookmarks: Vec<Bookmark>,
@@ -115,6 +117,7 @@ impl Default for Preferences {
             volume: 80.,
             remember_speed: false,
             playback_rate: 1.,
+            repeat_plays: 1,
             reciter: 0,
             bookmarks: Vec::new(),
             software_rendering: false,
@@ -123,6 +126,9 @@ impl Default for Preferences {
         }
     }
 }
+/// The Listen panel's repeat choices, in order; 0 means until stopped.
+pub const REPEAT_PLAYS: [u32; 6] = [1, 2, 3, 5, 10, 0];
+
 fn legacy_onboarding_complete() -> bool {
     true
 }
@@ -158,6 +164,9 @@ impl Preferences {
         } else {
             1.
         };
+        if !REPEAT_PLAYS.contains(&self.repeat_plays) {
+            self.repeat_plays = 1;
+        }
         if self.reciter >= 64 {
             self.reciter = 0;
         }
@@ -631,7 +640,7 @@ mod tests {
         assert!(prefs.contextual && prefs.show_clock && !prefs.clock_24);
         assert!(prefs.motion.is_none() && !prefs.remember_speed);
         assert!(!prefs.open_tafsir_on_click);
-        assert_eq!(prefs.playback_rate, 1.);
+        assert_eq!((prefs.playback_rate, prefs.repeat_plays), (1., 1));
         let mut prefs = Preferences {
             arabic: false,
             theme: 99,
@@ -641,6 +650,7 @@ mod tests {
             volume: f64::NAN,
             playback_rate: f64::INFINITY,
             reciter: 64,
+            repeat_plays: 4,
             ..prefs
         };
         assert!(prefs.sanitize(&surahs()));
@@ -654,9 +664,23 @@ mod tests {
             (0, 604, 2, 26)
         );
         assert_eq!(
-            (prefs.volume, prefs.playback_rate, prefs.reciter),
-            (80., 1., 0)
+            (
+                prefs.volume,
+                prefs.playback_rate,
+                prefs.reciter,
+                prefs.repeat_plays
+            ),
+            (80., 1., 0, 1)
         );
+        // Until stopped (0) and the listed counts are kept.
+        for plays in REPEAT_PLAYS {
+            let mut kept = Preferences {
+                repeat_plays: plays,
+                ..Preferences::default()
+            };
+            kept.sanitize(&surahs());
+            assert_eq!(kept.repeat_plays, plays);
+        }
     }
     #[test]
     fn invalid_duplicate_and_excessive_bookmarks_are_bounded() {

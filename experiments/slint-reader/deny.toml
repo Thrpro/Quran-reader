@@ -1,0 +1,47 @@
+# cargo-deny checks for the released reader: known vulnerabilities, yanked
+# crates, licences and where crates come from. CI runs
+#   cargo deny check advisories licenses sources
+# (see .github/workflows/native-reader.yml). Licence notices for what ships are
+# still collected and checked by installer/check_licenses.py.
+
+[graph]
+# Every platform the reader ships on, so Linux- and macOS-only crates are checked too.
+targets = [
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+]
+all-features = false
+
+[advisories]
+# Vulnerabilities, unsound code and yanked versions fail the check.
+yanked = "deny"
+ignore = []
+
+[licenses]
+# Permissive licences, MPL-2.0 (Symphonia; its source location ships with the
+# app), and Slint's royalty-free licence. GPL and LGPL are not accepted:
+# crates offering them alongside one of these are used under the other.
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "LicenseRef-Slint-Royalty-free-2.0",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.9
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

@@ -924,6 +924,18 @@ fn next_queued_turn(ui: &ReaderWindow, state: &Rc<RefCell<State>>) {
 }
 
 /// How many redraws the window system has delivered, for `QR_TIMING`.
+/// Search results added to the panel at a time (and by each Show more).
+const RESULT_PAGE: usize = 80;
+
+fn search_entry(hit: &SearchResult) -> SearchEntry {
+    SearchEntry {
+        badge: hit.badge.clone().into(),
+        title: hit.title.clone().into(),
+        secondary: hit.secondary.clone().into(),
+        detail: hit.text.clone().into(),
+    }
+}
+
 static REDRAW_EVENTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Lets a turn move once its first frame, held at zero, has been painted.
@@ -1473,15 +1485,17 @@ fn apply_output(ui: &ReaderWindow, state: &Rc<RefCell<State>>, queue: &Arc<Queue
             ui.set_search_busy(false);
             match result {
                 Ok(hits) => {
-                    let rows: Vec<_> = hits
-                        .iter()
-                        .map(|hit| SearchEntry {
-                            badge: hit.badge.clone().into(),
-                            title: hit.title.clone().into(),
-                            secondary: hit.secondary.clone().into(),
-                            detail: hit.text.clone().into(),
-                        })
-                        .collect();
+                    // Text searches can match thousands of ayahs; show them a page at a
+                    // time. Browsing lists (all surahs, pages, sections) show in full.
+                    let text_search =
+                        ui.get_search_mode() == 0 && !ui.get_search_query().trim().is_empty();
+                    let shown = if text_search {
+                        hits.len().min(RESULT_PAGE)
+                    } else {
+                        hits.len()
+                    };
+                    let rows: Vec<_> = hits[..shown].iter().map(search_entry).collect();
+                    ui.set_result_total(hits.len() as i32);
                     s.hits = hits;
                     ui.set_results(ModelRc::new(VecModel::from(rows)));
                     ui.set_search_status(
@@ -1500,6 +1514,7 @@ fn apply_output(ui: &ReaderWindow, state: &Rc<RefCell<State>>, queue: &Arc<Queue
                 Err(error) => {
                     s.hits.clear();
                     ui.set_results(ModelRc::new(VecModel::from(Vec::<SearchEntry>::new())));
+                    ui.set_result_total(0);
                     ui.set_search_status(
                         if ui.get_arabic() {
                             "تعذّر البحث. حاول مرة أخرى."
@@ -2409,6 +2424,37 @@ impl Qa {
                     {
                         return Err("Oversized search left stale actionable results".into());
                     }
+                    // A common word: the panel shows 80 rows, the full count, and Show more.
+                    ui.set_search_query("الله".into());
+                    ui.invoke_search("الله".into());
+                    self.expected_search_id = state.borrow().search_id;
+                    self.phase = 9126;
+                }
+                9126 if state.borrow().search_completed_id == Some(self.expected_search_id)
+                    && !ui.get_search_busy() =>
+                {
+                    let total = ui.get_result_total();
+                    let shown = ui.get_results().row_count();
+                    if shown != RESULT_PAGE
+                        || total as usize != state.borrow().hits.len()
+                        || total <= 1000
+                    {
+                        return Err(format!(
+                            "Text search showed {shown} of {total} results instead of {RESULT_PAGE}"
+                        )
+                        .into());
+                    }
+                    ui.invoke_show_more_results();
+                    let next = ui.get_results().row_data(2 * RESULT_PAGE - 1);
+                    let hit = state.borrow().hits.get(2 * RESULT_PAGE - 1).cloned();
+                    if ui.get_results().row_count() != 2 * RESULT_PAGE
+                        || next
+                            .zip(hit)
+                            .is_none_or(|(row, hit)| row.title != hit.title.as_str())
+                    {
+                        return Err("Show more did not add the next results".into());
+                    }
+                    ui.set_search_query("2:255".into());
                     ui.invoke_search("2:255".into());
                     self.expected_search_id = state.borrow().search_id;
                     self.phase = 129;
@@ -3894,6 +3940,7 @@ fn run() -> Result<()> {
             drop(s);
             if let Some(ui) = weak.upgrade() {
                 ui.set_search_busy(true);
+                ui.set_result_total(0);
                 ui.set_search_status(
                     if ui.get_arabic() {
                         "جارٍ البحث…"
@@ -3945,6 +3992,26 @@ fn run() -> Result<()> {
             if let Some(ui) = weak.upgrade() {
                 ui.set_search_mode(mode.clamp(0, 5));
                 ui.invoke_search(ui.get_search_query());
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = ui.as_weak();
+        ui.on_show_more_results(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            if ui.get_search_busy() {
+                return;
+            }
+            let s = state.borrow();
+            let model = ui.get_results();
+            let Some(rows) = model.as_any().downcast_ref::<VecModel<SearchEntry>>() else {
+                return;
+            };
+            let shown = rows.row_count();
+            let more = (shown + RESULT_PAGE).min(s.hits.len());
+            for hit in s.hits.get(shown..more).unwrap_or_default() {
+                rows.push(search_entry(hit));
             }
         });
     }

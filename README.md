@@ -129,7 +129,7 @@ This is the rule the rest of the project is built around: **interface work must 
 
 **What this does and doesn't prove.** A match shows your files are byte-for-byte the ones this project packaged. It isn't a scholarly review, and a comparison of every file against an independently downloaded QUL release hasn't been completed yet, so the project doesn't claim one.
 
-Found something that looks wrong in the text? Please [open an issue](https://github.com/Thrpro/Quran-reader/issues) with the page and line. These reports take priority over everything else.
+Found something that looks wrong in the text? Please [send a text error report](https://github.com/Thrpro/Quran-reader/issues/new?template=text-error.yml) with the page and line. These reports take priority over everything else.
 
 ## Get started
 
@@ -201,6 +201,8 @@ Still in progress:
 - Screen-reader and accessibility testing
 - Testing across more GPUs, displays and mixed-DPI setups
 
+Linux (AppImage, .deb) and macOS (.dmg) builds are made by CI but are previews: they draw pages with a portable renderer and have had far less testing than Windows. So far they have only been published as test builds.
+
 ## Build from source
 
 You need Rust 1.95 or newer and the Windows x64 MSVC linker and SDK.
@@ -227,7 +229,7 @@ The earlier WebView2 reader is still in this repository, at the root and in `win
 
 ## Help improve it
 
-Bug reports, and help with accuracy, accessibility, usability and study features, are all welcome. Please open an issue before starting anything large.
+Bug reports, and help with accuracy, accessibility, usability and study features, are all welcome. Please open an issue before starting anything large. [CONTRIBUTING.md](CONTRIBUTING.md) explains where things are and how to check a change, and [CHANGELOG.md](CHANGELOG.md) lists what changed in each release.
 
 Proposed changes to Quran text or source data must cite authoritative sources and be carefully verified. Rendering and interface changes must never alter the underlying text.
 

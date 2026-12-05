@@ -48,6 +48,13 @@ struct Inner {
     explicit_rate: Cell<bool>,
     /// Where a recitation that spans surahs ends; each surah plays in turn.
     listen_end: Cell<Option<(u32, u32)>>,
+    /// Where the range began, to play it again.
+    listen_start: Cell<Option<(u32, u32)>>,
+    /// Plays of the range still to come after this one; None repeats until stopped.
+    repeats_left: Cell<Option<u32>>,
+    /// The play of the range under way (1 for the first) and when it began.
+    play_number: Cell<u32>,
+    play_began: Cell<Option<std::time::Instant>>,
     /// The latest download inventory from a background scan.
     scanned: std::sync::Arc<std::sync::Mutex<Option<Vec<audio_bridge::DownloadedSurah>>>>,
     /// Downloaded tafsir books; None when the profile folder cannot hold them.
@@ -125,6 +132,12 @@ impl Controller {
             1.
         });
         ui.set_reciter_index(prefs.reciter.min(audio::RECITERS.len() - 1) as i32);
+        ui.set_repeat_index(
+            preferences::REPEAT_PLAYS
+                .iter()
+                .position(|plays| *plays == prefs.repeat_plays)
+                .unwrap_or(0) as i32,
+        );
         ui.set_session_only(error);
         let recovered = profile
             .as_ref()
@@ -170,6 +183,10 @@ impl Controller {
             initial_motion: motion,
             explicit_rate: Cell::new(false),
             listen_end: Cell::new(None),
+            listen_start: Cell::new(None),
+            repeats_left: Cell::new(Some(0)),
+            play_number: Cell::new(0),
+            play_began: Cell::new(None),
             scanned: std::sync::Arc::new(std::sync::Mutex::new(None)),
             qa,
         });
@@ -784,6 +801,10 @@ impl Controller {
         prefs.volume = f64::from(ui.get_volume());
         prefs.remember_speed = ui.get_remember_speed();
         prefs.playback_rate = f64::from(ui.get_playback_rate());
+        prefs.repeat_plays = preferences::REPEAT_PLAYS[ui
+            .get_repeat_index()
+            .clamp(0, preferences::REPEAT_PLAYS.len() as i32 - 1)
+            as usize];
         prefs.reciter = ui
             .get_reciter_index()
             .clamp(0, audio::RECITERS.len() as i32 - 1) as usize;
@@ -1115,6 +1136,15 @@ impl Controller {
         let rate = Self::new_play_rate(ui, &inner);
         let volume = f64::from(ui.get_volume()) / 100.;
         inner.listen_end.set(Some(end));
+        inner.listen_start.set(Some(start));
+        let plays = preferences::REPEAT_PLAYS[ui
+            .get_repeat_index()
+            .clamp(0, preferences::REPEAT_PLAYS.len() as i32 - 1)
+            as usize];
+        inner
+            .repeats_left
+            .set((plays > 0).then(|| plays.saturating_sub(1)));
+        inner.play_number.set(1);
         let result = inner.audio.borrow_mut().play(
             reciter,
             start,
@@ -1128,6 +1158,8 @@ impl Controller {
         );
         match result {
             Ok(()) => {
+                inner.play_began.set(Some(std::time::Instant::now()));
+                Self::repeat_status(ui, inner.as_ref());
                 *inner.last_audio.borrow_mut() = None;
                 ui.set_context_open(false);
                 ui.set_player_expanded(true);
@@ -1152,6 +1184,11 @@ impl Controller {
             return false;
         };
         let finished = inner.audio.borrow().finished();
+        if let Some((reciter, surah)) = finished
+            && surah >= end.0
+        {
+            return Self::repeat_range(ui, inner, reciter, end);
+        }
         let Some((reciter, surah)) = finished.filter(|(_, surah)| *surah < end.0) else {
             return false;
         };
@@ -1182,6 +1219,68 @@ impl Controller {
                 false
             }
         }
+    }
+    /// When the whole range has played, start it again if more plays remain.
+    fn repeat_range(ui: &ReaderWindow, inner: &Inner, reciter: usize, end: (u32, u32)) -> bool {
+        let Some(start) = inner.listen_start.get() else {
+            return false;
+        };
+        // A range that "finishes" at once (nothing could be played) is not
+        // started again, so it cannot loop.
+        if inner
+            .play_began
+            .get()
+            .is_none_or(|began| began.elapsed() < Duration::from_millis(1500))
+        {
+            return false;
+        }
+        let left = inner.repeats_left.get();
+        if left == Some(0) {
+            return false;
+        }
+        let last = if end.0 == start.0 {
+            end.1
+        } else {
+            inner
+                .surahs
+                .iter()
+                .find(|s| s.id == start.0)
+                .map_or(1, |s| s.verses_count)
+        };
+        let rate = f64::from(ui.get_playback_rate());
+        let volume = f64::from(ui.get_volume()) / 100.;
+        let result = inner
+            .audio
+            .borrow_mut()
+            .play(reciter, start, Some(last), rate, volume);
+        match result {
+            Ok(()) => {
+                inner.repeats_left.set(left.map(|n| n - 1));
+                inner.play_number.set(inner.play_number.get() + 1);
+                inner.play_began.set(Some(std::time::Instant::now()));
+                Self::repeat_status(ui, inner);
+                *inner.last_audio.borrow_mut() = None;
+                true
+            }
+            Err(error) => {
+                inner.listen_end.set(None);
+                ui.set_audio_status(error.to_string().into());
+                false
+            }
+        }
+    }
+    /// "Play 2 of 3" in Listen while a repeated range plays.
+    fn repeat_status(ui: &ReaderWindow, inner: &Inner) {
+        let number = inner.play_number.get();
+        let text = match inner.repeats_left.get() {
+            _ if number == 0 => String::new(),
+            None if ui.get_arabic() => format!("التلاوة رقم {number}، حتى الإيقاف"),
+            None => format!("Play {number}, until stopped"),
+            Some(0) if number == 1 => String::new(),
+            Some(left) if ui.get_arabic() => format!("التلاوة {number} من {}", number + left),
+            Some(left) => format!("Play {number} of {}", number + left),
+        };
+        ui.set_repeat_status(text.into());
     }
     fn new_play_rate(ui: &ReaderWindow, inner: &Inner) -> f64 {
         // A deliberate edit before Play applies once. Live speed edits never
@@ -1647,6 +1746,8 @@ impl Controller {
                     timer.stop();
                     let _ = inner.audio.borrow_mut().stop();
                     inner.listen_end.set(None);
+                    inner.play_number.set(0);
+                    ui.set_repeat_status("".into());
                     inner.explicit_rate.set(false);
                     inner.follow_request.set(None);
                     if !ui.get_remember_speed() {
