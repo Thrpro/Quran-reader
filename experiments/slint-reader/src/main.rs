@@ -92,6 +92,14 @@ mod page_turn;
 #[path = "../../../windows/QuranMushaf.Native/src/quran_shape.rs"]
 mod quran_shape;
 mod reader;
+// Recite (beta): listening to the reader's own recitation. Not on Intel Macs,
+// where the ONNX Runtime has no build (see build.rs).
+#[cfg(recite)]
+mod recite;
+#[cfg(recite)]
+mod recite_model;
+#[cfg_attr(not(recite), allow(dead_code))]
+mod recite_view;
 // The recitation engine on every platform (see recitation/mod.rs).
 #[cfg_attr(feature = "native-audio", allow(dead_code, unused_imports))]
 mod recitation;
@@ -182,7 +190,17 @@ enum Task {
 #[derive(Clone, Copy)]
 enum PickKind {
     Study,
-    Menu { x: f32, y: f32 },
+    Menu {
+        x: f32,
+        y: f32,
+    },
+    /// A recited word, for what was heard there; tafsir otherwise, if
+    /// `study` says a left click opens it.
+    Word {
+        x: f32,
+        y: f32,
+        study: bool,
+    },
 }
 #[derive(Clone, Copy)]
 enum ResolveKind {
@@ -192,6 +210,7 @@ enum ResolveKind {
 struct Verse {
     key: (u32, u32),
     page: u32,
+    word: Option<recite_view::PageWord>,
 }
 type PendingResolve = (i32, (u32, u32), i32, bool, ResolveKind);
 #[derive(Default)]
@@ -590,8 +609,12 @@ fn start_worker(
                     let key = (id == native_generation)
                         .then(|| engine.hit(x, y))
                         .flatten();
+                    let word = match kind {
+                        PickKind::Word { .. } if key.is_some() => engine.hit_word(x, y),
+                        _ => None,
+                    };
                     let result = key
-                        .map(|key| engine.page_for(key).map(|page| Verse { key, page }))
+                        .map(|key| engine.page_for(key).map(|page| Verse { key, page, word }))
                         .transpose()
                         .map_err(|e| e.to_string());
                     Output::Pick(id, kind, result)
@@ -608,7 +631,13 @@ fn start_worker(
                     let _ = arabic;
                     let result = engine
                         .step_ayah(key, step)
-                        .and_then(|key| engine.page_for(key).map(|page| Verse { key, page }))
+                        .and_then(|key| {
+                            engine.page_for(key).map(|page| Verse {
+                                key,
+                                page,
+                                word: None,
+                            })
+                        })
                         .map_err(|e| e.to_string());
                     Output::Resolve(id, kind, result)
                 }
@@ -673,6 +702,8 @@ struct State {
     pub page_last: Vec<(u32, u32)>,
     /// The current shortcut for each of shortcuts::ACTIONS.
     pub shortcuts: [String; 7],
+    /// Changes whenever the recitation view does; 0 when none is shown.
+    recite_generation: u64,
 }
 fn hover_view_matches(ui: &ReaderWindow, state: &State) -> bool {
     state.generation == state.committed
@@ -714,6 +745,7 @@ fn request_render_with_intent(
             study_source: ui.get_study_source().clamp(0, 9) as u32,
             recitation: state.recitation,
             opening: state.opening,
+            recite: state.recite_generation,
         },
         clock_minute: if ui.get_show_clock() && !state.qa {
             std::time::SystemTime::now()
@@ -1533,6 +1565,22 @@ fn apply_output(ui: &ReaderWindow, state: &Rc<RefCell<State>>, queue: &Arc<Queue
             }
             match result {
                 Ok(Some(verse)) => match kind {
+                    PickKind::Word { x, y, study } => {
+                        let shown = match verse.word {
+                            Some(recite_view::PageWord::Word { first, last }) => {
+                                ui.invoke_recite_word(first as i32, last as i32, x, y)
+                            }
+                            _ => false,
+                        };
+                        if !shown && study {
+                            ui.set_follow_recitation(false);
+                            state.borrow_mut().quiet_selection = None;
+                            state.borrow_mut().selection = Some(verse.key);
+                            state.borrow_mut().selection_page = verse.page;
+                            ui.set_panel("study".into());
+                            request_render(ui, state, queue);
+                        }
+                    }
                     PickKind::Study => {
                         ui.set_follow_recitation(false);
                         state.borrow_mut().quiet_selection = None;
@@ -2012,6 +2060,8 @@ struct Qa {
     since: Instant,
     records: Vec<Value>,
     chrome_records: Vec<Value>,
+    /// The page size before the Recite bar opened.
+    recite_canvas: (f32, f32),
     unchanged: (i32, u64, [f32; 8]),
     expected_selection: Option<(u32, u32)>,
     expected_search_id: i32,
@@ -3010,6 +3060,82 @@ impl Qa {
                 {
                     let locale = if ui.get_arabic() { "ar" } else { "en" };
                     qa_named_snapshot(ui, &self.output, &format!("settings-{locale}"))?;
+                    // Recite (beta): its Options section once turned on, then
+                    // the bar along the bottom and at the side. The page must
+                    // keep its full size in both.
+                    let canvas = (ui.get_canvas_w(), ui.get_canvas_h());
+                    if ui.get_recite_available() {
+                        ui.set_recite_enabled(true);
+                        // Scroll Options down to the Recite section.
+                        let x = if ui.get_arabic() {
+                            ui.window().size().width as f32 / ui.window().scale_factor() - 200.
+                        } else {
+                            200.
+                        };
+                        ui.window()
+                            .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+                                position: slint::LogicalPosition::new(x, 400.),
+                                delta_x: 0.,
+                                delta_y: -420.,
+                            });
+                        self.recite_canvas = canvas;
+                        self.phase = 185;
+                        self.since = Instant::now();
+                    } else {
+                        self.phase = 189;
+                    }
+                }
+                185 if self.since.elapsed() > Duration::from_millis(250) => {
+                    let locale = if ui.get_arabic() { "ar" } else { "en" };
+                    qa_named_snapshot(ui, &self.output, &format!("settings-recite-{locale}"))?;
+                    ui.set_panel("".into());
+                    ui.set_recite_introduced(true);
+                    // In the toolbar, or floating at the bottom when the
+                    // window is too narrow for it.
+                    ui.set_recite_bar(0);
+                    ui.set_recite_open(true);
+                    self.phase = 186;
+                    self.since = Instant::now();
+                }
+                186 if !ui.get_render_busy()
+                    && self.since.elapsed() > Duration::from_millis(300) =>
+                {
+                    let locale = if ui.get_arabic() { "ar" } else { "en" };
+                    if (ui.get_canvas_w(), ui.get_canvas_h()) != self.recite_canvas {
+                        return Err("The Recite bar made the page smaller".into());
+                    }
+                    qa_named_snapshot(ui, &self.output, &format!("recite-toolbar-{locale}"))?;
+                    ui.set_recite_bar(2);
+                    self.phase = 188;
+                    self.since = Instant::now();
+                }
+                188 if !ui.get_render_busy()
+                    && self.since.elapsed() > Duration::from_millis(300) =>
+                {
+                    let locale = if ui.get_arabic() { "ar" } else { "en" };
+                    if (ui.get_canvas_w(), ui.get_canvas_h()) != self.recite_canvas {
+                        return Err("The floating Recite bar made the page smaller".into());
+                    }
+                    qa_named_snapshot(ui, &self.output, &format!("recite-bottom-{locale}"))?;
+                    ui.set_recite_bar(1);
+                    self.phase = 187;
+                    self.since = Instant::now();
+                }
+                187 if !ui.get_render_busy()
+                    && self.since.elapsed() > Duration::from_millis(300) =>
+                {
+                    let locale = if ui.get_arabic() { "ar" } else { "en" };
+                    if (ui.get_canvas_w(), ui.get_canvas_h()) != self.recite_canvas {
+                        return Err("The Recite side strip made the page smaller".into());
+                    }
+                    qa_named_snapshot(ui, &self.output, &format!("recite-side-{locale}"))?;
+                    ui.set_recite_open(false);
+                    ui.set_recite_bar(0);
+                    ui.set_recite_enabled(false);
+                    self.phase = 189;
+                    self.since = Instant::now();
+                }
+                189 => {
                     if !ui.get_arabic() {
                         ui.set_panel("".into());
                         ui.set_arabic(true);
@@ -3456,6 +3582,8 @@ fn run() -> Result<()> {
         }
     });
     let resource_directory = resource_root()?;
+    #[cfg(recite)]
+    let recite_profile = profile_directory.clone();
     let controller = Rc::new(controls::Controller::open(
         &ui,
         &resource_directory,
@@ -3484,6 +3612,9 @@ fn run() -> Result<()> {
     }));
     controller.initialize_state(&ui, &state);
     let queue = worker.queue.clone();
+    #[cfg(recite)]
+    let _recite = recite::Recite::open(&ui, &state, &queue, &recite_profile);
+    ui.set_recite_available(cfg!(recite));
     {
         let weak = ui.as_weak();
         ui.on_window_action(move |action| {
@@ -3928,6 +4059,26 @@ fn run() -> Result<()> {
     }
     {
         let state = state.clone();
+        let weak = ui.as_weak();
+        ui.on_show_more_results(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            if ui.get_search_busy() {
+                return;
+            }
+            let s = state.borrow();
+            let model = ui.get_results();
+            let Some(rows) = model.as_any().downcast_ref::<VecModel<SearchEntry>>() else {
+                return;
+            };
+            let shown = rows.row_count();
+            let more = (shown + RESULT_PAGE).min(s.hits.len());
+            for hit in s.hits.get(shown..more).unwrap_or_default() {
+                rows.push(search_entry(hit));
+            }
+        });
+    }
+    {
+        let state = state.clone();
         let queue = queue.clone();
         let weak = ui.as_weak();
         let timer = search_timer.clone();
@@ -3997,26 +4148,6 @@ fn run() -> Result<()> {
     }
     {
         let state = state.clone();
-        let weak = ui.as_weak();
-        ui.on_show_more_results(move || {
-            let Some(ui) = weak.upgrade() else { return };
-            if ui.get_search_busy() {
-                return;
-            }
-            let s = state.borrow();
-            let model = ui.get_results();
-            let Some(rows) = model.as_any().downcast_ref::<VecModel<SearchEntry>>() else {
-                return;
-            };
-            let shown = rows.row_count();
-            let more = (shown + RESULT_PAGE).min(s.hits.len());
-            for hit in s.hits.get(shown..more).unwrap_or_default() {
-                rows.push(search_entry(hit));
-            }
-        });
-    }
-    {
-        let state = state.clone();
         let queue = queue.clone();
         let weak = ui.as_weak();
         let highlight_timer = Rc::new(slint::Timer::default());
@@ -4079,6 +4210,27 @@ fn run() -> Result<()> {
                     x - ui.get_image_x(),
                     y - ui.get_image_y(),
                     PickKind::Study,
+                ));
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let queue = queue.clone();
+        let weak = ui.as_weak();
+        ui.on_pick_word(move |x, y| {
+            if let Some(ui) = weak.upgrade()
+                && !ui.get_render_busy()
+            {
+                queue.push(Task::Pick(
+                    state.borrow().committed,
+                    x - ui.get_image_x(),
+                    y - ui.get_image_y(),
+                    PickKind::Word {
+                        x,
+                        y,
+                        study: ui.get_open_tafsir_on_click(),
+                    },
                 ));
             }
         });
@@ -4208,6 +4360,7 @@ fn run() -> Result<()> {
             since: Instant::now(),
             records: Vec::new(),
             chrome_records: Vec::new(),
+            recite_canvas: (0., 0.),
             unchanged: (0, 0, [0.; 8]),
             expected_selection: None,
             expected_search_id: 0,

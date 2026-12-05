@@ -254,6 +254,8 @@ def macos(args, base, license_folder, work, release):
             "LSApplicationCategoryType": "public.app-category.education",
             "LSMinimumSystemVersion": "11.0",
             "NSHighResolutionCapable": True,
+            "NSMicrophoneUsageDescription": "Recite listens to your recitation on this Mac. "
+                                            "Your voice is never sent anywhere.",
             "NSHumanReadableCopyright": f"Source and licenses: {HOMEPAGE}",
         }, f)
     (contents / "PkgInfo").write_text("APPL????", encoding="ascii")
@@ -263,7 +265,8 @@ def macos(args, base, license_folder, work, release):
 
     identity = os.environ.get("MACOS_SIGN_IDENTITY", "")
     if identity:
-        run("codesign", "--force", "--options", "runtime", "--timestamp", "--sign", identity, app)
+        run("codesign", "--force", "--options", "runtime", "--timestamp", "--entitlements",
+            HERE / "entitlements.plist", "--sign", identity, app)
     else:
         # Apple silicon runs only signed code; an ad hoc signature, not a Developer ID.
         run("codesign", "--force", "--sign", "-", app)

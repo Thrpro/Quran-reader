@@ -7,6 +7,8 @@ work/
 .agents/
 **/target/
 **/bin/
+# The recite engine's test tools are source, not build output.
+!experiments/recite-engine/src/bin/
 **/obj/
 *.user
 *.suo

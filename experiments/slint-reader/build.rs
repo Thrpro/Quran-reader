@@ -1,4 +1,10 @@
 fn main() {
+    // Recite (beta) needs the ONNX Runtime, which has no build for Intel Macs.
+    println!("cargo::rustc-check-cfg=cfg(recite)");
+    let target = |name: &str| std::env::var(name).unwrap_or_default();
+    if target("CARGO_CFG_TARGET_OS") != "macos" || target("CARGO_CFG_TARGET_ARCH") != "x86_64" {
+        println!("cargo::rustc-cfg=recite");
+    }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         use std::{env, fs, path::PathBuf, process::Command};
         println!("cargo:rerun-if-changed=assets/app.ico");

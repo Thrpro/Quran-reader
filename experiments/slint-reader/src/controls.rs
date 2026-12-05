@@ -137,6 +137,8 @@ impl Controller {
                 .position(|plays| *plays == prefs.repeat_plays)
                 .unwrap_or(0) as i32,
         );
+        ui.set_recite_enabled(prefs.recite_enabled);
+        ui.set_recite_bar(prefs.recite_bar as i32);
         ui.set_session_only(error);
         let recovered = profile
             .as_ref()
@@ -803,6 +805,8 @@ impl Controller {
             .get_repeat_index()
             .clamp(0, preferences::REPEAT_PLAYS.len() as i32 - 1)
             as usize];
+        prefs.recite_enabled = ui.get_recite_enabled();
+        prefs.recite_bar = ui.get_recite_bar().clamp(0, 2) as u32;
         prefs.reciter = ui
             .get_reciter_index()
             .clamp(0, audio::RECITERS.len() as i32 - 1) as usize;

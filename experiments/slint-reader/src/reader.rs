@@ -102,6 +102,8 @@ pub struct RenderStyle {
     pub study_source: u32,
     pub recitation: Option<(u32, u32)>,
     pub opening: Option<u32>,
+    /// The recitation view's generation, or 0 when none is shown.
+    pub recite: u64,
 }
 
 impl Engine {
@@ -273,6 +275,11 @@ impl Engine {
                     recitation: style.recitation,
                     opening: style.opening,
                     arabic,
+                    recite: if style.recite != 0 {
+                        crate::recite_view::current()
+                    } else {
+                        None
+                    },
                 },
                 96. * scale,
             )?;
@@ -393,6 +400,16 @@ impl Engine {
         return self.renderer.hit(x, y);
         #[cfg(not(windows))]
         None
+    }
+
+    /// The recitation word at a point of the displayed image.
+    pub fn hit_word(&self, image_x: f32, image_y: f32) -> Option<crate::recite_view::PageWord> {
+        self.hit(image_x, image_y)?;
+        crate::portable_render::hit_word(
+            &self.portable_visible,
+            image_x + self.image_source.x,
+            image_y + self.image_source.y,
+        )
     }
 
     /// Actual native verse bounds, local to the transferred book image.
