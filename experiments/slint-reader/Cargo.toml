@@ -36,7 +36,7 @@ windows-numerics = "0.3"
 # Windows: DirectWrite fallback text, Windows media playback and WinHTTP
 # downloads, shared with the protected native app.
 [target.'cfg(windows)'.dependencies]
-windows-core = "=0.62.2"
+windows-core = "=0.101.0"
 windows-future = "=0.3.2"
 windows = { version = "0.62", features = [
   "Foundation", "Foundation_Collections", "Media_Core", "Media_Playback", "Storage_Streams",
