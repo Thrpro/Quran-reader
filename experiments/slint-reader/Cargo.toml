@@ -38,7 +38,7 @@ windows-numerics = "0.3"
 [target.'cfg(windows)'.dependencies]
 windows-core = "=0.62.2"
 windows-future = "=0.3.2"
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
   "Foundation", "Foundation_Collections", "Media_Core", "Media_Playback", "Storage_Streams",
   "Win32_Foundation", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common",
   "Win32_Graphics_DirectWrite", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi",
