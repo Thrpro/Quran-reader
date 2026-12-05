@@ -7,6 +7,7 @@ use crate::app_core::{PAGE_HEIGHT, PAGE_WIDTH, Rect, book_geometry, spread};
 use crate::data::{Page, Resources, Result};
 use crate::portable_outlines::Outlines;
 use crate::portable_text::{Font, Placed, append, ink_bounds, place};
+use crate::recite_view::{Mark, PageWord, ReciteView};
 use serde::Deserialize;
 use std::{
     cell::RefCell,
@@ -35,6 +36,8 @@ pub struct View {
     pub recitation: Option<(u32, u32)>,
     pub opening: Option<u32>,
     pub arabic: bool,
+    /// Recite (beta): hidden words and judged-word marks, while a session shows.
+    pub recite: Option<std::sync::Arc<ReciteView>>,
 }
 
 /// A drawn line's box and its words, in the book's DIP coordinates.
@@ -42,6 +45,8 @@ pub struct View {
 pub struct VisibleLine {
     pub rect: Rect,
     pub hits: Vec<(Rect, (u32, u32))>,
+    /// The line's recitation words, while a recitation session shows.
+    pub words: Vec<(Rect, PageWord)>,
 }
 
 pub struct Raster {
@@ -82,9 +87,20 @@ struct LineInk {
     draw: Draw,
     /// Words (left, right) in page units, with their verse.
     words: Vec<(f32, f32, (u32, u32))>,
+    /// Which of the source line's words each entry of `words` is.
+    word_index: Vec<usize>,
+    /// Which of the source line's words each drawn glyph belongs to.
+    glyph_words: Vec<Option<usize>>,
     /// Natural opening lines highlight exactly; justified lines pad like DirectWrite ranges.
     natural: bool,
     ink: Option<SkRect>,
+}
+
+/// Where a line's words are, and which word each glyph belongs to.
+struct WordSpans {
+    spans: Vec<(f32, f32, (u32, u32))>,
+    index: Vec<usize>,
+    glyphs: Vec<Option<usize>>,
 }
 
 #[derive(Deserialize)]
@@ -327,7 +343,7 @@ impl Renderer {
         text_glyphs: &[crate::portable_text::Glyph],
         placed: &[Placed],
         size: f32,
-    ) -> Vec<(f32, f32, (u32, u32))> {
+    ) -> WordSpans {
         let scale = size / self.quran.units_per_em;
         let mut ranges = Vec::new();
         let mut byte = 0;
@@ -336,22 +352,30 @@ impl Renderer {
             byte += word.text.len() + 1;
         }
         let mut spans = vec![(f32::INFINITY, f32::NEG_INFINITY); ranges.len()];
+        let mut glyphs = Vec::with_capacity(placed.len());
         for (glyph, at) in text_glyphs.iter().zip(placed) {
-            if let Some(index) = ranges
+            let owner = ranges
                 .iter()
-                .position(|(a, b, _)| (*a..*b).contains(&glyph.cluster))
-            {
+                .position(|(a, b, _)| (*a..*b).contains(&glyph.cluster));
+            glyphs.push(owner);
+            if let Some(index) = owner {
                 let pen = at.x - glyph.x * scale;
                 spans[index].0 = spans[index].0.min(pen);
                 spans[index].1 = spans[index].1.max(pen + (glyph.advance * scale).max(0.));
             }
         }
-        spans
+        let (index, spans) = spans
             .into_iter()
             .zip(ranges)
-            .filter(|((a, b), _)| a.is_finite() && b.is_finite() && b >= a)
-            .map(|((a, b), (_, _, key))| (a, b, key))
-            .collect()
+            .enumerate()
+            .filter(|(_, ((a, b), _))| a.is_finite() && b.is_finite() && b >= a)
+            .map(|(i, ((a, b), (_, _, key)))| (i, (a, b, key)))
+            .unzip();
+        WordSpans {
+            spans,
+            index,
+            glyphs,
+        }
     }
 
     /// The page laid out in page units, as render.rs's page_ink does.
@@ -423,6 +447,8 @@ impl Renderer {
                 rect,
                 draw: Draw::None,
                 words: Vec::new(),
+                word_index: Vec::new(),
+                glyph_words: Vec::new(),
                 natural: opening,
                 ink: None,
             };
@@ -513,7 +539,10 @@ impl Renderer {
                             y: p.y + dy,
                         })
                         .collect();
-                    ink_line.words = self.word_spans(line, &glyphs, &placed, font);
+                    let words = self.word_spans(line, &glyphs, &placed, font);
+                    ink_line.words = words.spans;
+                    ink_line.word_index = words.index;
+                    ink_line.glyph_words = words.glyphs;
                     ink_line.draw = Draw::Glyphs {
                         font: FontId::Quran,
                         size: font,
@@ -565,7 +594,10 @@ impl Renderer {
                         })
                         .collect();
                     let glyphs = self.quran.shape(&line.text, true)?;
-                    ink_line.words = self.word_spans(line, &glyphs, &placed, font);
+                    let words = self.word_spans(line, &glyphs, &placed, font);
+                    ink_line.words = words.spans;
+                    ink_line.word_index = words.index;
+                    ink_line.glyph_words = words.glyphs;
                     ink_line.draw = Draw::Glyphs {
                         font: FontId::Quran,
                         size: font,
@@ -1008,6 +1040,20 @@ impl Renderer {
                         muted,
                         false,
                     );
+                    let words = recite_words(view.recite.as_deref(), source, &hits);
+                    let hidden = self.recite_marks(
+                        &mut pixmap,
+                        to_px,
+                        view.recite.as_deref(),
+                        &words,
+                        &palette,
+                    );
+                    let partial = if hidden.is_empty() {
+                        None
+                    } else {
+                        let outlines = self.outlines.as_ref().ok_or("Outlines are not loaded")?;
+                        Some(outlines.path_without(shape, &hidden))
+                    };
                     let to = Transform::from_row(
                         outline_rect.w,
                         0.,
@@ -1017,6 +1063,16 @@ impl Renderer {
                         outline_rect.y + outline_rect.h / 2.,
                     )
                     .post_concat(to_px);
+                    let words = words.into_iter().map(|(r, w, _)| (r, w)).collect();
+                    let path: &Path = match &partial {
+                        None => path,
+                        Some(Some(path)) => path,
+                        // Every word of the line is hidden.
+                        Some(None) => {
+                            visible.push(VisibleLine { rect, hits, words });
+                            continue;
+                        }
+                    };
                     pixmap.fill_path(path, &paint(ink), FillRule::Winding, to, None);
                     // A small optical weight on dark paper at low density, as
                     // outlines.rs widens its ink by 0.12/513 of the line. A
@@ -1029,7 +1085,7 @@ impl Renderer {
                         faint.apply_opacity(0.3);
                         pixmap.fill_path(path, &paint(faint), FillRule::Winding, to, None);
                     }
-                    visible.push(VisibleLine { rect, hits });
+                    visible.push(VisibleLine { rect, hits, words });
                     continue;
                 }
                 let hits: Vec<(Rect, (u32, u32))> = line
@@ -1059,10 +1115,48 @@ impl Renderer {
                         !line.natural,
                     );
                 }
+                let mut words = Vec::new();
+                let mut hidden = Vec::new();
+                if line.kind == "ayah"
+                    && view.recite.is_some()
+                    && let Some(source) = source_line
+                {
+                    let at: Vec<_> = line
+                        .word_index
+                        .iter()
+                        .zip(&hits)
+                        .filter_map(|(i, (rect, _))| Some((*rect, source.words.get(*i)?)))
+                        .collect();
+                    words = page_words(view.recite.as_deref(), at);
+                    hidden = self.recite_marks(
+                        &mut pixmap,
+                        to_px,
+                        view.recite.as_deref(),
+                        &words,
+                        &palette,
+                    );
+                }
                 match &line.draw {
                     Draw::Glyphs { font, size, placed } => {
                         let mut builder = PathBuilder::new();
-                        append(&mut builder, self.font(*font), placed, *size, page_to_px)?;
+                        if hidden.is_empty() {
+                            append(&mut builder, self.font(*font), placed, *size, page_to_px)?;
+                        } else {
+                            // Only the glyphs of words that are shown.
+                            let shown: Vec<Placed> = placed
+                                .iter()
+                                .zip(&line.glyph_words)
+                                .filter(|(_, owner)| {
+                                    !owner.is_some_and(|i| {
+                                        source_line
+                                            .and_then(|l| l.words.get(i))
+                                            .is_some_and(|word| hidden.contains(&word.id))
+                                    })
+                                })
+                                .map(|(p, _)| p.clone())
+                                .collect();
+                            append(&mut builder, self.font(*font), &shown, *size, page_to_px)?;
+                        }
                         if let Some(path) = builder.finish() {
                             pixmap.fill_path(
                                 &path,
@@ -1088,7 +1182,8 @@ impl Renderer {
                     }
                     Draw::None => {}
                 }
-                visible.push(VisibleLine { rect, hits });
+                let words = words.into_iter().map(|(r, w, _)| (r, w)).collect();
+                visible.push(VisibleLine { rect, hits, words });
             }
             let draw_ms = step.elapsed().as_secs_f64() * 1000.;
             let step = std::time::Instant::now();
@@ -1130,6 +1225,93 @@ impl Renderer {
             bounds,
             visible,
         })
+    }
+
+    /// Draws what a recitation session shows behind one line's text: a line
+    /// under the word expected next, a soft colour behind judged words, and a
+    /// quiet placeholder for each hidden word. Returns the source ids of the
+    /// words not to draw.
+    fn recite_marks(
+        &self,
+        pixmap: &mut Pixmap,
+        to_px: Transform,
+        view: Option<&ReciteView>,
+        words: &[(Rect, PageWord, u32)],
+        palette: &crate::theme::Palette,
+    ) -> Vec<u32> {
+        let Some(view) = view else {
+            return Vec::new();
+        };
+        let dark = palette.paper.r + palette.paper.g + palette.paper.b < 1.5;
+        let mut fill = |rect: Rect, radius: f32, color: Color| {
+            if let Some(path) = rounded(rect, radius) {
+                pixmap.fill_path(&path, &paint(color), FillRule::Winding, to_px, None);
+            }
+        };
+        let tint = |r: f32, g: f32, b: f32, a: f32| {
+            Color::from_rgba(r, g, b, (if dark { a * 1.5 } else { a }).min(1.))
+                .unwrap_or(Color::TRANSPARENT)
+        };
+        let mix = |t: f32| {
+            let at = |p: f32, i: f32| (p * (1. - t) + i * t).clamp(0., 1.);
+            let (p, i) = (palette.paper, palette.ink);
+            Color::from_rgba(at(p.r, i.r), at(p.g, i.g), at(p.b, i.b), 1.)
+                .unwrap_or(Color::TRANSPARENT)
+        };
+        let mut hidden = Vec::new();
+        for (rect, word, id) in words {
+            let current = view.is_current(*word);
+            if current {
+                let h = (rect.h * 0.045).max(2.);
+                fill(
+                    Rect {
+                        x: rect.x + 1.,
+                        y: rect.y + rect.h * 0.84,
+                        w: (rect.w - 2.).max(4.),
+                        h,
+                    },
+                    h / 2.,
+                    Color::from_rgba(0.27, 0.66, 0.45, 0.95).unwrap_or(Color::TRANSPARENT),
+                );
+            }
+            if view.is_hidden(*word) {
+                hidden.push(*id);
+                if let PageWord::Word { .. } = word {
+                    let h = rect.h * 0.24;
+                    fill(
+                        Rect {
+                            x: rect.x + 2.,
+                            y: rect.y + rect.h * 0.38,
+                            w: (rect.w - 4.).max(3.),
+                            h,
+                        },
+                        h / 2.,
+                        mix(if current { 0.16 } else { 0.075 }),
+                    );
+                }
+                continue;
+            }
+            let Some(mark) = view.mark(*word) else {
+                continue;
+            };
+            let color = match mark {
+                Mark::Wrong => tint(0.86, 0.22, 0.2, 0.26),
+                Mark::Skipped => tint(0.95, 0.58, 0.1, 0.3),
+                Mark::Hinted => tint(0.25, 0.5, 0.92, 0.2),
+                Mark::Corrected => tint(0.2, 0.62, 0.34, 0.2),
+            };
+            fill(
+                Rect {
+                    x: rect.x - 1.,
+                    y: rect.y + rect.h * 0.1,
+                    w: rect.w + 2.,
+                    h: rect.h * 0.8,
+                },
+                5.,
+                color,
+            );
+        }
+        hidden
     }
 
     /// Selection fills and recitation outlines, as render.rs's highlights.
@@ -1294,6 +1476,40 @@ pub fn hit(visible: &[VisibleLine], x: f32, y: f32) -> Option<(u32, u32)> {
         .filter(|(d, _)| *d <= reach)
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, key)| key)
+}
+
+/// The recitation words among a line's words, with where each is drawn and
+/// its source id.
+fn page_words<'a>(
+    view: Option<&ReciteView>,
+    words: impl IntoIterator<Item = (Rect, &'a crate::data::Word)>,
+) -> Vec<(Rect, PageWord, u32)> {
+    let Some(view) = view else {
+        return Vec::new();
+    };
+    words
+        .into_iter()
+        .filter_map(|(rect, word)| {
+            view.page_word(word.id, word.surah, word.ayah, &word.text)
+                .map(|page_word| (rect, page_word, word.id))
+        })
+        .collect()
+}
+fn recite_words(
+    view: Option<&ReciteView>,
+    line: &crate::data::Line,
+    hits: &[(Rect, (u32, u32))],
+) -> Vec<(Rect, PageWord, u32)> {
+    page_words(view, hits.iter().map(|(rect, _)| *rect).zip(&line.words))
+}
+
+/// The recitation word drawn at a point.
+pub fn hit_word(visible: &[VisibleLine], x: f32, y: f32) -> Option<PageWord> {
+    let line = visible.iter().find(|l| l.rect.contains(x, y))?;
+    line.words
+        .iter()
+        .find(|(r, _)| r.contains(x, y))
+        .map(|(_, word)| *word)
 }
 
 /// `QR_TIMING=1` prints how long each part of drawing a spread takes.

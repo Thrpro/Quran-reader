@@ -22,6 +22,7 @@ on:
     tags: ['v*']
     paths:
       - 'experiments/slint-reader/**'
+      - 'experiments/recite-engine/**'
       - 'windows/QuranMushaf.Native/**'
       - 'public-qul/**'
       - '.github/workflows/reader-linux-macos.yml'
@@ -29,6 +30,7 @@ on:
     branches: [main]
     paths:
       - 'experiments/slint-reader/**'
+      - 'experiments/recite-engine/**'
       - 'windows/QuranMushaf.Native/**'
       - 'public-qul/**'
       - '.github/workflows/reader-linux-macos.yml'

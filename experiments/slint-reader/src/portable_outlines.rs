@@ -130,6 +130,19 @@ fn parse(source: &str) -> Result<Path> {
     builder.finish().ok_or_else(|| "Empty source path".into())
 }
 
+/// outlines.rs: x = 1 + (shift + scale * gx) / width, y flipped.
+fn glyph_transform(shape: &Shape, glyph: &[f32; 4]) -> Transform {
+    let scale = shape.scale / shape.width;
+    Transform::from_row(
+        scale,
+        0.,
+        0.,
+        -scale,
+        1. + (shape.shift + shape.scale * glyph[1]) / shape.width,
+        (350. - shape.scale * glyph[2]) / shape.width + shape.baseline_offset / 513.,
+    )
+}
+
 pub struct Outlines {
     root: PathBuf,
     glyphs: BTreeMap<u32, (Path, SkRect)>,
@@ -188,21 +201,12 @@ impl Outlines {
                 return Err("Shaped line does not match its source words".into());
             }
             let mut builder = PathBuilder::new();
-            let scale = shape.scale / shape.width;
             for glyph in &shape.glyphs {
                 let (path, bounds) = self
                     .glyphs
                     .get(&(glyph[0] as u32))
                     .ok_or("Missing source glyph")?;
-                // outlines.rs: x = 1 + (shift + scale * gx) / width, y flipped.
-                let transform = Transform::from_row(
-                    scale,
-                    0.,
-                    0.,
-                    -scale,
-                    1. + (shape.shift + shape.scale * glyph[1]) / shape.width,
-                    (350. - shape.scale * glyph[2]) / shape.width + shape.baseline_offset / 513.,
-                );
+                let transform = glyph_transform(&shape, glyph);
                 if let Some(placed) = path.clone().transform(transform) {
                     builder.push_path(&placed);
                 }
@@ -236,6 +240,22 @@ impl Outlines {
             self.pages.pop_front();
         }
         Ok(page)
+    }
+
+    /// A line's path without the glyphs of the given source words: hidden
+    /// words are not drawn, so nothing is painted over and neighbouring words
+    /// keep all of their ink.
+    pub fn path_without(&self, shape: &Shape, hidden: &[u32]) -> Option<Path> {
+        let mut builder = PathBuilder::new();
+        for glyph in &shape.glyphs {
+            if !hidden.contains(&(glyph[3] as u32))
+                && let Some((path, _)) = self.glyphs.get(&(glyph[0] as u32))
+                && let Some(placed) = path.clone().transform(glyph_transform(shape, glyph))
+            {
+                builder.push_path(&placed);
+            }
+        }
+        builder.finish()
     }
 
     /// Word rectangles from the source word bounds, as outlines.rs makes them.

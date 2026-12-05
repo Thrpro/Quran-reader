@@ -1,0 +1,52 @@
+[package]
+name = "recite-engine"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+license = "MIT"
+publish = false
+description = "On-device Quran recitation follower: streaming phoneme listener and a lenient word tracker."
+
+[features]
+# Decoding of MP3/WAV files for the command-line test tool only.
+cli = ["dep:symphonia"]
+# Microphone capture for the live test mode.
+live = ["cli", "dep:cpal"]
+
+[dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "download-binaries", "tls-rustls"] }
+ndarray = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+cpal = { version = "0.18", optional = true }
+symphonia = { version = "0.5.4", default-features = false, features = ["mp3", "wav", "pcm"], optional = true }
+
+[[bin]]
+name = "recite-cli"
+path = "src/bin/recite_cli.rs"
+required-features = ["cli"]
+
+[[bin]]
+name = "recite-subtle"
+path = "src/bin/recite_subtle.rs"
+required-features = ["cli"]
+
+[[bin]]
+name = "recite-tune"
+path = "src/bin/recite_tune.rs"
+required-features = ["cli"]
+
+[[bin]]
+name = "recite-bench"
+path = "src/bin/recite_bench.rs"
+required-features = ["cli"]
+
+[profile.release]
+opt-level = 3
+debug = 0
+
+[profile.dev]
+opt-level = 2
+debug = 0
+
+[workspace]

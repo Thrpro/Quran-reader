@@ -17,8 +17,11 @@ mod stretch;
 
 pub use player::{Audio, ListeningRange, Transport};
 pub use store::{AudioCache, COUNTS, Event as ClipEvent, RecordingEvent};
-// For the tafsir library on Linux and macOS, and its tests on Windows.
-#[cfg(any(test, not(windows)))]
+// For Recite (its model check and test recordings), and the tafsir library on
+// Linux and macOS.
+#[cfg(recite)]
+pub use decode::Decoder;
+#[cfg_attr(all(windows, not(recite)), allow(unused_imports))]
 pub use store::sha256;
 
 pub type ClipJob = store::Job<ClipEvent>;

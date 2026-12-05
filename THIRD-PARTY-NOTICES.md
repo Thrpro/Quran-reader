@@ -40,5 +40,11 @@ the application. Audio recordings are not bundled in the base installer.
   License, with attribution in the app's About screen.
   <https://slint.dev/agreements/slint-royalty-free-license.pdf>
 - Skia: BSD-style license.
+- ONNX Runtime (Microsoft): MIT license. Linked into the app for Recite (beta),
+  through the `ort` crate, which fetches the official prebuilt library at build
+  time. <https://github.com/microsoft/onnxruntime>
+- The Recite (beta) model is not part of the app. It is a separate optional
+  download; its credits and licences are in `MODEL-CARD.md` in the
+  `recite-model-r3` release.
 - The locked Rust dependencies and their license texts ship in the `licenses`
   folder beside the preview application, with the Rust standard-library notices.

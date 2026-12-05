@@ -4,6 +4,8 @@ Changes to the released Quran Mushaf Reader (the native app in `experiments/slin
 
 ## Unreleased
 
+- **Recite (beta)**: recite from memory and the Mushaf follows you word by word, hiding words until you recite them and pointing out words that may have been different or skipped. It is off until turned on in Options, under Recite. Its model (72.5 MB) is a one-time download from this project's GitHub release, checked against pinned sizes and SHA-256 hashes, and can be removed again from Options. Listening runs only on your computer. Windows, Linux and Apple-silicon Macs; not Intel Macs.
+- Recite's controls sit in the title bar, so the page keeps its full size and nothing covers it. Options can move them to a narrow strip at the side or a bar floating at the bottom.
 - Listen: choose how many times to play: once, 2, 3, 5 or 10 times, or until stopped. The choice is saved.
 - Seeking while paused now moves the clock and slider straight away, instead of when playback resumes.
 - Search shows how many results were found, and **Show more** (or Down arrow past the last row) lists results past the first 80.

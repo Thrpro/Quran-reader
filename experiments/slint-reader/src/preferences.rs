@@ -84,6 +84,12 @@ pub struct Preferences {
     pub playback_rate: f64,
     /// How many times a listening range plays: 1, 2, 3, 5 or 10; 0 repeats until stopped.
     pub repeat_plays: u32,
+    /// Recite (beta) is off until the reader turns it on in Options.
+    pub recite_enabled: bool,
+    /// Where the Recite controls sit: 0 in the toolbar (floating at the bottom
+    /// when the window is too narrow), 1 in a strip at the side, 2 floating at
+    /// the bottom.
+    pub recite_bar: u32,
     /// The UI additionally checks this against its actual reciter catalogue.
     pub reciter: usize,
     pub bookmarks: Vec<Bookmark>,
@@ -118,6 +124,8 @@ impl Default for Preferences {
             remember_speed: false,
             playback_rate: 1.,
             repeat_plays: 1,
+            recite_enabled: false,
+            recite_bar: 0,
             reciter: 0,
             bookmarks: Vec::new(),
             software_rendering: false,
@@ -167,6 +175,7 @@ impl Preferences {
         if !REPEAT_PLAYS.contains(&self.repeat_plays) {
             self.repeat_plays = 1;
         }
+        self.recite_bar = self.recite_bar.min(2);
         if self.reciter >= 64 {
             self.reciter = 0;
         }
