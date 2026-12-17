@@ -41,7 +41,7 @@ pub struct Engine {
     portable: Option<crate::portable_render::Renderer>,
     portable_visible: Vec<crate::portable_render::VisibleLine>,
     image_source: Rect,
-    hover_pixels: Vec<u8>,
+    hover_pixels: Arc<Vec<u8>>,
     hover_size: (u32, u32),
     hover_theme: u32,
     hover_cached: Option<((u32, u32), Arc<HoverResult>)>,
@@ -51,7 +51,8 @@ pub struct Engine {
 
 pub struct Rendered {
     /// Opaque sRGB RGBA in original physical-pixel order, without resampling.
-    pub rgba: Vec<u8>,
+    /// Shared with the hover highlight, which reads the page under a word.
+    pub rgba: Arc<Vec<u8>>,
     pub pixel_width: u32,
     pub pixel_height: u32,
     /// Position and size in the requested canvas's logical DIP coordinates.
@@ -60,7 +61,6 @@ pub struct Rendered {
     pub single_page: bool,
     pub elapsed_ms: f64,
     pub interactive_lines: usize,
-    pub rgba_fingerprint: u64,
 }
 pub struct Prepared {
     pub raster: Rendered,
@@ -155,7 +155,7 @@ impl Engine {
             portable,
             portable_visible: Vec::new(),
             image_source: Rect::default(),
-            hover_pixels: Vec::new(),
+            hover_pixels: Arc::default(),
             hover_size: (0, 0),
             hover_theme: 0,
             hover_cached: None,
@@ -283,12 +283,12 @@ impl Engine {
                 },
                 96. * scale,
             )?;
-            if raster.bgra.len() != pixel_byte_count(raster.width, raster.height)? {
+            if raster.rgba.len() != pixel_byte_count(raster.width, raster.height)? {
                 return Err("Unexpected portable book pixel size".into());
             }
-            let mut rgba = raster.bgra;
+            let mut rgba = raster.rgba;
             let bg = crate::page_animation::palette(style.theme).background;
-            let rgba_fingerprint = premultiplied_to_rgba(
+            flatten::<false>(
                 &mut rgba,
                 [bg.r, bg.g, bg.b].map(|v| (v.clamp(0., 1.) * 255.).round() as u8),
             )?;
@@ -299,7 +299,7 @@ impl Engine {
                 portable_visible: Some(raster.visible),
                 style,
                 raster: Rendered {
-                    rgba,
+                    rgba: Arc::new(rgba),
                     pixel_width: raster.width,
                     pixel_height: raster.height,
                     source: raster.source,
@@ -307,7 +307,6 @@ impl Engine {
                     single_page: geometry.single,
                     elapsed_ms: began.elapsed().as_secs_f64() * 1000.,
                     interactive_lines,
-                    rgba_fingerprint,
                 },
             });
         }
@@ -357,7 +356,7 @@ impl Engine {
             raster.wic.CopyPixels(std::ptr::null(), stride, &mut rgba)?;
         }
         let bg = crate::page_animation::palette(style.theme).background;
-        let rgba_fingerprint = premultiplied_to_rgba(
+        flatten::<true>(
             &mut rgba,
             [bg.r, bg.g, bg.b].map(|v| (v.clamp(0., 1.) * 255.).round() as u8),
         )?;
@@ -367,7 +366,7 @@ impl Engine {
             portable_visible: None,
             style,
             raster: Rendered {
-                rgba,
+                rgba: Arc::new(rgba),
                 pixel_width,
                 pixel_height,
                 source: raster.source,
@@ -375,7 +374,6 @@ impl Engine {
                 single_page: geometry.single,
                 elapsed_ms: began.elapsed().as_secs_f64() * 1000.,
                 interactive_lines,
-                rgba_fingerprint,
             },
         })
     }
@@ -1041,25 +1039,6 @@ fn pixel_byte_count(width: u32, height: u32) -> Result<usize> {
     Ok(usize::try_from(bytes)?)
 }
 
-/// The fingerprint detects accidental test differences; it is not an
-/// authenticity hash. Authentic resource integrity is checked separately.
-#[cfg(test)]
-fn opaque_bgr_to_rgba(bytes: &mut [u8]) -> Result<u64> {
-    if bytes.is_empty() || bytes.len() > MAX_PIXEL_BYTES || !bytes.len().is_multiple_of(4) {
-        return Err("Invalid native pixel buffer".into());
-    }
-    let mut fingerprint = 0xcbf29ce484222325_u64;
-    for pixel in bytes.as_chunks_mut::<4>().0 {
-        pixel.swap(0, 2);
-        pixel[3] = 255;
-        for byte in pixel {
-            fingerprint ^= u64::from(*byte);
-            fingerprint = fingerprint.wrapping_mul(0x100000001b3);
-        }
-    }
-    Ok(fingerprint)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1092,39 +1071,39 @@ mod tests {
         assert!(pixel_byte_count(5120, 2880).is_ok() && pixel_byte_count(7680, 2160).is_ok());
         assert!(pixel_byte_count(4096, 4097).is_err());
         assert_eq!(pixel_byte_count(1024, 768).unwrap(), 3_145_728);
-        assert!(opaque_bgr_to_rgba(&mut []).is_err());
-        assert!(opaque_bgr_to_rgba(&mut [0, 1, 2]).is_err());
-    }
-
-    #[test]
-    fn conversion_keeps_order_and_forces_opaque_alpha() {
-        let mut pixels = [10, 20, 30, 0, 200, 150, 100, 72];
-        let fingerprint = opaque_bgr_to_rgba(&mut pixels).unwrap();
-        assert_eq!(pixels, [30, 20, 10, 255, 100, 150, 200, 255]);
-        let mut same_colors = [10, 20, 30, 200, 200, 150, 100, 255];
-        assert_eq!(opaque_bgr_to_rgba(&mut same_colors).unwrap(), fingerprint);
     }
 }
 
-fn premultiplied_to_rgba(bytes: &mut [u8], background: [u8; 3]) -> Result<u64> {
+/// Makes premultiplied pixels opaque over the theme's background, as RGBA.
+/// `BGRA` is the DirectWrite page's channel order.
+fn flatten<const BGRA: bool>(bytes: &mut [u8], background: [u8; 3]) -> Result<()> {
     if bytes.is_empty() || bytes.len() > MAX_PIXEL_BYTES || !bytes.len().is_multiple_of(4) {
-        return Err("Invalid native grayscale pixel buffer".into());
+        return Err("Invalid page pixel buffer".into());
     }
-    let mut fingerprint = 0xcbf29ce484222325_u64;
     for p in bytes.as_chunks_mut::<4>().0 {
+        if BGRA {
+            p.swap(0, 2);
+        }
+        // Nearly every pixel is paper or ink, already opaque.
+        if p[3] == 255 {
+            continue;
+        }
         let inverse = 255 - u16::from(p[3]);
-        let rgb = [p[2], p[1], p[0]];
         for i in 0..3 {
-            p[i] = (u16::from(rgb[i]) + (u16::from(background[i]) * inverse + 127) / 255).min(255)
-                as u8;
+            p[i] =
+                (u16::from(p[i]) + (u16::from(background[i]) * inverse + 127) / 255).min(255) as u8;
         }
         p[3] = 255;
-        for byte in p {
-            fingerprint ^= u64::from(*byte);
-            fingerprint = fingerprint.wrapping_mul(0x100000001b3);
-        }
     }
-    Ok(fingerprint)
+    Ok(())
+}
+
+/// Tells two drawings of a page apart in the interface tests. It is not an
+/// authenticity hash; the resources' own integrity is checked separately.
+pub fn fingerprint(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf29ce484222325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
+    })
 }
 #[cfg(test)]
 mod grayscale_tests {
@@ -1132,8 +1111,11 @@ mod grayscale_tests {
     #[test]
     fn transparent_edges_composite_over_theme_and_opaque_ink_is_exact() {
         let mut p = [0, 0, 0, 0, 20, 30, 40, 255, 50, 50, 50, 128];
-        premultiplied_to_rgba(&mut p, [200, 100, 0]).unwrap();
+        let mut rgba = p;
+        flatten::<true>(&mut p, [200, 100, 0]).unwrap();
         assert_eq!(p, [200, 100, 0, 255, 40, 30, 20, 255, 150, 100, 50, 255]);
-        assert!(premultiplied_to_rgba(&mut [0; 3], [0; 3]).is_err());
+        flatten::<false>(&mut rgba, [200, 100, 0]).unwrap();
+        assert_eq!(rgba, [200, 100, 0, 255, 20, 30, 40, 255, 150, 100, 50, 255]);
+        assert!(flatten::<true>(&mut [0; 3], [0; 3]).is_err());
     }
 }

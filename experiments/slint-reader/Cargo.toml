@@ -65,8 +65,14 @@ slint-build = "=1.19.1"
 [profile.release]
 opt-level = "s"
 lto = "thin"
+# One unit keeps the published app a few MB smaller, but compiles it on one
+# processor thread. dev-tools builds set CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+# to use them all; the libraries stay whole either way.
 codegen-units = 1
 strip = true
+
+[profile.release.package."*"]
+codegen-units = 1
 
 # The page renderer's libraries are compiled for speed, the rest for size.
 # Size-optimised tiny-skia skips the inlining and vectorisation its pixel

@@ -18,7 +18,7 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     rc::Rc,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
     sync::{Arc, mpsc},
     thread,
     time::{Duration, Instant},
@@ -28,8 +28,10 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>
 
 enum Command {
     /// Listen, finding the place first; `near` is a word on the page shown.
+    /// Ignored once a later start or a cancel has changed the wanted number.
     Start {
         near: Option<usize>,
+        id: u64,
     },
     Stop,
     Hint,
@@ -39,14 +41,17 @@ enum Command {
 
 enum Update {
     Ready(Arc<Reference>),
-    Started,
+    Started(u64),
     /// The reciter's place was found (or found again after a jump).
     Located(usize),
     Event(Event),
     Level(f32),
     Stopped,
     Saved(std::result::Result<PathBuf, String>),
-    Error(String),
+    /// What went wrong, in English and in Arabic, and the system's own detail.
+    Error(&'static str, &'static str, String),
+    /// The model's files are not the expected ones: it needs downloading again.
+    Damaged,
 }
 
 /// The one model and reference this version accepts (model r3).
@@ -91,7 +96,9 @@ fn model_root(profile: Option<PathBuf>) -> Option<PathBuf> {
     ]
     .into_iter()
     .flatten()
-    .find(|root| FILES.iter().all(|(file, _)| root.join(file).is_file()))
+    // A file cut short by a full disk or a failed copy does not count, so
+    // Options offers the download again.
+    .find(|root| crate::recite_model::installed(root))
 }
 
 /// Reads a model file and checks it is exactly the expected one. What was
@@ -126,12 +133,16 @@ fn run(
     root: PathBuf,
     commands: mpsc::Receiver<Command>,
     updates: mpsc::Sender<Update>,
+    wanted: &AtomicU64,
     wake: impl Fn(),
 ) {
     let send = |update: Update| {
         let _ = updates.send(update);
         wake();
     };
+    let damaged = std::cell::Cell::new(false);
+    let verified =
+        |root: &Path, file: &str| verified(root, file).inspect_err(|_| damaged.set(true));
     let loaded = (|| -> Result<(Listener, Arc<Reference>)> {
         let reference = Arc::new(Reference::parse(&verified(
             &root,
@@ -147,9 +158,14 @@ fn run(
     let (mut listener, reference) = match loaded {
         Ok(value) => value,
         Err(error) => {
-            send(Update::Error(format!(
-                "The recitation model could not be loaded (تعذّر تحميل نموذج التسميع): {error}"
-            )));
+            if damaged.get() {
+                send(Update::Damaged);
+            }
+            send(Update::Error(
+                "The recitation model could not be loaded",
+                "تعذّر تحميل نموذج التسميع",
+                error.to_string(),
+            ));
             return;
         }
     };
@@ -165,7 +181,12 @@ fn run(
     let broken = Arc::new(AtomicBool::new(false));
     loop {
         let command = if session.is_some() {
-            commands.try_recv().ok()
+            match commands.try_recv() {
+                Ok(command) => Some(command),
+                Err(mpsc::TryRecvError::Empty) => None,
+                // Nobody is left to stop the microphone.
+                Err(mpsc::TryRecvError::Disconnected) => return,
+            }
         } else {
             match commands.recv() {
                 Ok(command) => Some(command),
@@ -173,11 +194,19 @@ fn run(
             }
         };
         match command {
-            Some(Command::Start { near }) => {
+            Some(Command::Start { near, id }) => {
                 session = None;
+                // Closed or restarted before its turn came.
+                if wanted.load(Ordering::Acquire) != id {
+                    continue;
+                }
                 recorded.clear();
                 if let Err(error) = listener.reset() {
-                    send(Update::Error(error.to_string()));
+                    send(Update::Error(
+                        "Reciting stopped because of a problem",
+                        "توقف التسميع بسبب مشكلة",
+                        error.to_string(),
+                    ));
                     continue;
                 }
                 broken.store(false, Ordering::Release);
@@ -189,15 +218,26 @@ fn run(
                             audio,
                             Resampler::new(rate, 16_000),
                         ));
-                        send(Update::Started);
+                        send(Update::Started(id));
                     }
-                    Err(error) => send(Update::Error(format!(
-                        "The microphone could not be opened (تعذّر فتح الميكروفون): {error}"
-                    ))),
+                    Err(error) => send(Update::Error(
+                        "The microphone could not be opened",
+                        "تعذّر فتح الميكروفون",
+                        error.to_string(),
+                    )),
                 }
             }
             Some(Command::Stop) => {
-                if session.take().is_some() {
+                if let Some((mut follower, stream, audio, mut resampler)) = session.take() {
+                    drop(stream);
+                    let mut samples = Vec::new();
+                    while let Ok(chunk) = audio.try_recv() {
+                        resampler.push(&chunk, &mut samples);
+                    }
+                    record(&mut recorded, &samples);
+                    for item in last_words(&mut listener, &mut follower, &samples) {
+                        send(Update::Event(item));
+                    }
                     send(Update::Stopped);
                 }
             }
@@ -225,7 +265,9 @@ fn run(
         if broken.swap(false, Ordering::AcqRel) {
             session = None;
             send(Update::Error(
-                "The microphone stopped working (توقف الميكروفون).".into(),
+                "The microphone stopped working",
+                "توقف الميكروفون عن العمل",
+                String::new(),
             ));
             continue;
         }
@@ -233,13 +275,20 @@ fn run(
             Ok(chunk) => chunk,
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(mpsc::RecvTimeoutError::Disconnected) => {
-                session = None;
+                let ended = session.take();
                 if test_files().is_some() {
                     // A test recording simply came to its end.
+                    if let Some((mut follower, ..)) = ended {
+                        for item in last_words(&mut listener, &mut follower, &[]) {
+                            send(Update::Event(item));
+                        }
+                    }
                     send(Update::Stopped);
                 } else {
                     send(Update::Error(
-                        "The microphone stopped sending sound.".into(),
+                        "The microphone stopped sending sound",
+                        "توقف الميكروفون عن إرسال الصوت",
+                        String::new(),
                     ));
                 }
                 continue;
@@ -247,13 +296,7 @@ fn run(
         };
         let mut samples = Vec::with_capacity(chunk.len() / 2);
         resampler.push(&chunk, &mut samples);
-        if recorded.len() < 16_000 * 60 * 30 {
-            recorded.extend(
-                samples
-                    .iter()
-                    .map(|&x| (x.clamp(-1.0, 1.0) * 32767.0) as i16),
-            );
-        }
+        record(&mut recorded, &samples);
         peak = samples.iter().fold(peak, |p, x| p.max(x.abs()));
         if level_sent.elapsed() >= Duration::from_millis(90) {
             send(Update::Level((peak * 4.).min(1.)));
@@ -264,7 +307,11 @@ fn run(
             Ok(heard) => heard,
             Err(error) => {
                 session = None;
-                send(Update::Error(error.to_string()));
+                send(Update::Error(
+                    "Reciting stopped because of a problem",
+                    "توقف التسميع بسبب مشكلة",
+                    error.to_string(),
+                ));
                 continue;
             }
         };
@@ -275,6 +322,45 @@ fn run(
             });
         }
     }
+}
+
+/// Keeps the session's sound so it can be saved, up to 30 minutes of it.
+fn record(recorded: &mut Vec<i16>, samples: &[f32]) {
+    let room = (16_000 * 60 * 30usize).saturating_sub(recorded.len());
+    recorded.extend(
+        samples
+            .iter()
+            .take(room)
+            .map(|&x| (x.clamp(-1.0, 1.0) * 32767.0) as i16),
+    );
+}
+
+/// What the recognizer still had in hand when the reciter stopped: usually the
+/// last word, which it only settles once more sound follows. Stopping in the
+/// middle of a word sounds just like a wrong one, so nothing is flagged here.
+fn last_words(listener: &mut Listener, follower: &mut Follower, samples: &[f32]) -> Vec<Event> {
+    let heard = listener.push(samples).and_then(|mut heard| {
+        heard.extend(listener.finish()?);
+        Ok(heard)
+    });
+    let Ok(heard) = heard else {
+        return Vec::new();
+    };
+    // As after a pause, so the follower decides now.
+    const PAUSE_FRAMES: u32 = 60;
+    follower
+        .push(&heard, listener.voiced(), listener.frames() + PAUSE_FRAMES)
+        .into_iter()
+        .filter_map(|item| match item {
+            Followed::Event(event) => Some(event),
+            Followed::Located { .. } => None,
+        })
+        .filter(|event| match event {
+            Event::Word { status, .. } => !status.is_mistake(),
+            Event::Heard { .. } | Event::Finished => true,
+            _ => false,
+        })
+        .collect()
 }
 
 fn write_wav(path: &std::path::Path, samples: &[i16]) -> Result<()> {
@@ -552,6 +638,8 @@ struct Worker {
     commands: mpsc::Sender<Command>,
     updates: mpsc::Receiver<Update>,
     thread: thread::JoinHandle<()>,
+    /// The start the reader last asked for, if not cancelled since.
+    wanted: Arc<AtomicU64>,
 }
 
 impl Worker {
@@ -564,10 +652,12 @@ impl Worker {
         let (commands, command_rx) = mpsc::channel();
         let (update_tx, updates) = mpsc::channel();
         let weak = ui.as_weak();
+        let wanted = Arc::new(AtomicU64::new(0));
+        let asked = wanted.clone();
         let thread = thread::Builder::new()
             .name("recite".into())
             .spawn(move || {
-                run(root, command_rx, update_tx, move || {
+                run(root, command_rx, update_tx, &asked, move || {
                     let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_recite_poll());
                 })
             })
@@ -576,6 +666,7 @@ impl Worker {
             commands,
             updates,
             thread,
+            wanted,
         })
     }
 }
@@ -594,6 +685,10 @@ struct Ui {
     lost: bool,
     /// A start asked for before the model finished loading: the page's first ayah.
     waiting: Option<(u32, u32)>,
+    /// Counts starts and cancels; a session from an earlier one is ignored.
+    session: u64,
+    /// The downloaded model turned out not to be the expected one.
+    damaged: bool,
     /// The ayah last brought into view.
     shown_ayah: Option<(u32, u32)>,
     /// Listening for where the reciter is, before following.
@@ -616,6 +711,28 @@ impl Ui {
         if let Some(worker) = &self.worker {
             let _ = worker.commands.send(command);
         }
+    }
+
+    fn begin(&self, near: Option<usize>) {
+        if let Some(worker) = &self.worker {
+            worker.wanted.store(self.session, Ordering::Release);
+        }
+        self.send(Command::Start {
+            near,
+            id: self.session,
+        });
+    }
+
+    /// Forgets a start still being prepared, so the microphone does not open
+    /// after Recite was closed, turned off or its model removed.
+    fn cancel_start(&mut self, ui: &ReaderWindow) {
+        self.waiting = None;
+        self.session += 1;
+        if let Some(worker) = &self.worker {
+            worker.wanted.store(self.session, Ordering::Release);
+        }
+        self.send(Command::Stop);
+        ui.set_recite_loading(false);
     }
 }
 
@@ -689,6 +806,8 @@ impl Recite {
             finished: false,
             lost: false,
             waiting: None,
+            session: 0,
+            damaged: false,
             shown_ayah: None,
             locating: false,
             last_status: String::new(),
@@ -741,6 +860,25 @@ impl Recite {
         {
             let (weak, state, queue, inner) =
                 (ui.as_weak(), state.clone(), queue.clone(), inner.clone());
+            ui.on_recite_open_changed(move || {
+                let Some(ui) = weak.upgrade() else { return };
+                let Ok(me) = inner.try_borrow() else { return };
+                let shown = Self::marks_shown(&ui, &me);
+                ui.set_recite_details(shown && !me.details.is_empty());
+                drop(me);
+                if !shown {
+                    ui.set_recite_word_open(false);
+                }
+                // Drawn again only if that changes the page.
+                let drawn = state.borrow().recite_generation != 0;
+                if shown != drawn {
+                    Self::publish(&ui, &state, &queue, &inner);
+                }
+            });
+        }
+        {
+            let (weak, state, queue, inner) =
+                (ui.as_weak(), state.clone(), queue.clone(), inner.clone());
             ui.on_recite_start(move || {
                 let Some(ui) = weak.upgrade() else { return };
                 ui.set_recite_open(true);
@@ -777,11 +915,13 @@ impl Recite {
                 me.view.end = 0;
                 me.view.current = None;
                 me.shown_ayah = None;
+                ui.set_recite_place("".into());
+                ui.set_recite_progress(0.);
                 let near = me.reference.as_ref().map(|r| r.ayah_start(key.0, key.1));
+                me.session += 1;
+                me.active = false;
                 match near {
-                    Some(near) => {
-                        me.send(Command::Start { near });
-                    }
+                    Some(near) => me.begin(near),
                     None => me.waiting = Some(key),
                 }
                 ui.set_recite_loading(true);
@@ -806,9 +946,16 @@ impl Recite {
             });
         }
         {
-            let inner = inner.clone();
+            let (weak, inner) = (ui.as_weak(), inner.clone());
             ui.on_recite_stop(move || {
-                inner.borrow().send(Command::Stop);
+                let Some(ui) = weak.upgrade() else { return };
+                let mut me = inner.borrow_mut();
+                if me.active {
+                    me.send(Command::Stop);
+                } else {
+                    me.cancel_start(&ui);
+                    Self::show_idle(&ui);
+                }
             });
         }
         {
@@ -1016,9 +1163,21 @@ impl Recite {
 
     /// Whether the model is here, and whether it is the downloaded copy that
     /// Options may remove (not one shipped beside the app).
-    fn show_model(ui: &ReaderWindow, profile: &Path) {
-        let downloaded = crate::recite_model::folder(profile);
-        let root = model_root(Some(profile.to_path_buf()));
+    fn show_model(ui: &ReaderWindow, me: &Ui) {
+        let downloaded = crate::recite_model::folder(&me.profile);
+        let mut root = model_root(Some(me.profile.clone()));
+        if me.damaged && root.as_ref() == Some(&downloaded) {
+            // Offer the download again; it replaces only what is damaged.
+            root = None;
+            ui.set_recite_model_note(
+                if ui.get_arabic() {
+                    "ملفات النموذج على هذا الجهاز تالفة. نزّله مرة أخرى لإصلاحها."
+                } else {
+                    "The model's files on this device are damaged. Download it again to repair them."
+                }
+                .into(),
+            );
+        }
         ui.set_recite_installed(root.is_some());
         ui.set_recite_removable(
             root.is_some_and(|root| root == downloaded)
@@ -1031,7 +1190,7 @@ impl Recite {
 
     /// Options: download, cancel, remove, and turning Recite off.
     fn wire_model(ui: &ReaderWindow, inner: &Rc<RefCell<Ui>>) {
-        Self::show_model(ui, &inner.borrow().profile);
+        Self::show_model(ui, &inner.borrow());
         {
             let (weak, inner) = (ui.as_weak(), inner.clone());
             ui.on_recite_download(move || {
@@ -1070,6 +1229,9 @@ impl Recite {
                         }
                         ui.set_recite_downloading(false);
                         let arabic = ui.get_arabic();
+                        if outcome.is_ok() {
+                            me.damaged = false;
+                        }
                         if let Err(error) = outcome {
                             ui.set_recite_model_note(
                                 if error == "Download cancelled" {
@@ -1083,7 +1245,7 @@ impl Recite {
                                 .into(),
                             );
                         }
-                        Self::show_model(&ui, &me.profile);
+                        Self::show_model(&ui, &me);
                     },
                 );
                 inner.borrow_mut().download = Some(download);
@@ -1107,7 +1269,8 @@ impl Recite {
                 }
                 // The session thread holds the model in memory; it ends when
                 // its command channel closes.
-                me.send(Command::Stop);
+                me.cancel_start(&ui);
+                me.damaged = false;
                 me.worker = None;
                 me.reference = None;
                 let folder = crate::recite_model::folder(&me.profile);
@@ -1123,7 +1286,7 @@ impl Recite {
                 } else {
                     ui.set_recite_model_note("".into());
                 }
-                Self::show_model(&ui, &me.profile);
+                Self::show_model(&ui, &me);
             });
         }
         {
@@ -1131,7 +1294,7 @@ impl Recite {
             ui.on_recite_enabled_changed(move || {
                 let Some(ui) = weak.upgrade() else { return };
                 if ui.get_recite_enabled() {
-                    Self::show_model(&ui, &inner.borrow().profile);
+                    Self::show_model(&ui, &inner.borrow());
                     return;
                 }
                 let mut me = inner.borrow_mut();
@@ -1139,8 +1302,10 @@ impl Recite {
                     download.cancel();
                 }
                 // Turned off: give back the memory the model was using.
-                me.send(Command::Stop);
-                if !me.active {
+                if me.active {
+                    me.send(Command::Stop);
+                } else {
+                    me.cancel_start(&ui);
                     me.worker = None;
                     me.reference = None;
                 }
@@ -1166,6 +1331,12 @@ impl Recite {
         ));
     }
 
+    /// Whether the page shows this session: while listening, and afterwards for
+    /// as long as Recite stays open.
+    fn marks_shown(ui: &ReaderWindow, me: &Ui) -> bool {
+        me.active || (ui.get_recite_open() && (!me.rows.is_empty() || me.finished))
+    }
+
     /// Hand the current view to the renderer and redraw the page.
     fn publish(
         ui: &ReaderWindow,
@@ -1174,7 +1345,7 @@ impl Recite {
         inner: &Rc<RefCell<Ui>>,
     ) {
         let me = inner.borrow();
-        let on = me.active || !me.rows.is_empty() || me.finished;
+        let on = Self::marks_shown(ui, &me);
         recite_view::publish(on.then(|| {
             let mut view = me.view.clone();
             // Words stay hidden only while listening.
@@ -1211,16 +1382,21 @@ impl Recite {
                     me.reference = Some(reference.clone());
                     if let Some((surah, ayah)) = me.waiting.take() {
                         let near = reference.ayah_start(surah, ayah);
-                        me.send(Command::Start { near });
+                        me.begin(near);
                     }
                 }
-                Update::Started => {
+                // Cancelled just as the microphone opened; its Stop is on the way.
+                Update::Started(id) if id != me.session => {}
+                Update::Started(_) => {
                     chime(true);
                     me.active = true;
                     ui.set_recite_loading(false);
                     ui.set_recite_active(true);
                     changed = true;
                 }
+                // Left over from a cancelled start.
+                Update::Located(_) | Update::Event(_) | Update::Level(_) | Update::Stopped
+                    if !me.active => {}
                 Update::Located(word) => {
                     let Some(reference) = me.reference.clone() else {
                         continue;
@@ -1247,9 +1423,7 @@ impl Recite {
                     changed = true;
                 }
                 Update::Stopped => {
-                    if me.active {
-                        chime(false);
-                    }
+                    chime(false);
                     me.active = false;
                     ui.set_recite_active(false);
                     ui.set_recite_level(0.);
@@ -1286,13 +1460,23 @@ impl Recite {
                         }
                     });
                 }
-                Update::Error(message) => {
+                Update::Damaged => {
+                    me.damaged = true;
+                    Self::show_model(ui, &me);
+                }
+                Update::Error(english, in_arabic, detail) => {
                     me.active = false;
+                    me.waiting = None;
                     me.view.current = None;
                     ui.set_recite_loading(false);
                     ui.set_recite_active(false);
                     ui.set_recite_level(0.);
-                    error = Some(message);
+                    let message = if arabic { in_arabic } else { english };
+                    error = Some(if detail.is_empty() {
+                        format!("{message}.")
+                    } else {
+                        format!("{message}: {detail}")
+                    });
                     changed = true;
                 }
                 Update::Event(event) => {
@@ -1490,6 +1674,32 @@ impl Recite {
                 .view
                 .current
                 .and_then(|w| me.reference.as_ref().map(|r| &r.words[w]));
+            if let (Some(w), Some(reference)) = (next, &me.reference)
+                && !me.locating
+            {
+                let count = state
+                    .borrow()
+                    .surahs
+                    .iter()
+                    .find(|s| s.id == w.surah)
+                    .map_or(w.ayah, |s| s.verses_count);
+                let first = reference.ayah_start(w.surah, 1).unwrap_or(0);
+                let end = reference
+                    .ayah_start(w.surah + 1, 1)
+                    .unwrap_or(reference.words.len());
+                let at = me.view.current.unwrap_or(first);
+                ui.set_recite_progress(
+                    at.saturating_sub(first) as f32 / end.saturating_sub(first).max(1) as f32,
+                );
+                ui.set_recite_place(
+                    if arabic {
+                        format!("الآية {} من {count}", w.ayah)
+                    } else {
+                        format!("Ayah {} of {count}", w.ayah)
+                    }
+                    .into(),
+                );
+            }
             let mistakes = ui.get_recite_mistakes();
             let status = match (me.finished, me.lost, me.active, next) {
                 (false, _, true, _) if me.locating => {

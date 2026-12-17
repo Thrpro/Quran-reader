@@ -18,7 +18,7 @@ Themes, script mode, clock, page view, motion, position and bookmarks persist in
 
 ## Listening
 
-Listen from a selected verse to the end of its surah or enable This ayah only. The unchanged native engine supplies decoding, fixed providers, URL validation and cache bounds. Playback requires an explicit Play action. The floating player offers timing, seeking, back/forward ten seconds, Pause/Resume, Current ayah and explicit End. Minimize moves controls to the toolbar. Opening study places transport controls in a separate footer inside its column, outside the scrolling text. Listening settings provide reciter, speed, Remember speed and a volume slider with 0%/100% endpoints. Fresh recitations start at 1x unless Remember is enabled or speed was deliberately chosen before Play.
+Listen from a selected verse to the end of its surah or enable This ayah only. The unchanged native engine supplies decoding, fixed providers, URL validation and cache bounds. Playback requires an explicit Play action. A player bar below the pages offers timing, seeking, back/forward ten seconds, Pause/Resume, the recited ayah (click its title) and End; it is there only while a recitation is open. Opening study places transport controls in a separate footer inside its column, outside the scrolling text. Listening settings provide reciter, speed, Remember speed and a volume slider with 0%/100% endpoints. Fresh recitations start at 1x unless Remember is enabled or speed was deliberately chosen before Play.
 
 Timed native providers (currently Yasser Al-Dosari and Mishary Alafasy) show validated whole-surah position/duration. Other providers explicitly show their ayah recording clock. Durations are never estimated from ayah count. Last valid timing survives transient decoder/rate states. Seeking earlier than the original selected verse replans the same recording from its beginning, muted and paused until the actual seek is confirmed, then restores playback state. Bismillah highlighting follows verified native opening clips; continuous-recording timing gaps are not inferred as Bismillah.
 
@@ -44,7 +44,7 @@ Remaining work includes native fold presentation/shadow parity, onboarding/acces
 
 ## Credit and licenses
 
-AboutSlint is reachable through About in Options. Keep framework, dependency, Rust/Skia and authentic resource notices. The experiment's MIT license does not replace their terms. Slint license: https://slint.dev/agreements/slint-royalty-free-license.pdf and https://slint.dev/faqs .
+The Slint licence asks for either an AboutSlint screen in the app or the "Made with Slint" badge on a public page. The app has no such screen, so the badge in the main README must stay. Keep framework, dependency, Rust/Skia and authentic resource notices. The experiment's MIT license does not replace their terms. Slint license: https://slint.dev/agreements/slint-royalty-free-license.pdf and https://slint.dev/faqs .
 ## History
 
 The notes below record how the interface reached its current form, release by release. Newer releases are summarised in CHANGELOG.md.

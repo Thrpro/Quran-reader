@@ -19,7 +19,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Condvar, Mutex, MutexGuard,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     },
     thread,
     time::Duration,
@@ -103,6 +103,10 @@ struct SessionState {
     cancelled: Arc<AtomicBool>,
     /// Playback rate as f64 bits, read by the player for every block.
     rate: AtomicU64,
+    /// The device's sample rate. It changes when another device takes over.
+    output_rate: AtomicU32,
+    /// This session's number, which the output queue checks.
+    owner: u64,
     /// A temporary recording to remove when the session ends.
     temporary: Mutex<Option<PathBuf>>,
 }
@@ -234,12 +238,14 @@ impl Audio {
         self.stop()?;
         let output_rate = self.output_rate()?;
         self.rate = speed;
-        {
+        let owner = {
             let mut queue = self.shared.lock();
             queue.flush();
             queue.paused = false;
             queue.volume = volume as f32;
-        }
+            queue.owner += 1;
+            queue.owner
+        };
         let state = Arc::new(SessionState {
             inner: Mutex::new(Inner {
                 items,
@@ -249,6 +255,8 @@ impl Audio {
             stop: AtomicBool::new(false),
             cancelled: Arc::new(AtomicBool::new(false)),
             rate: AtomicU64::new(speed.to_bits()),
+            output_rate: AtomicU32::new(output_rate),
+            owner,
             temporary: Mutex::new(None),
         });
         let player = state.clone();
@@ -256,7 +264,7 @@ impl Audio {
         thread::Builder::new()
             .name("recitation-player".into())
             .spawn(move || {
-                if let Err(error) = play(&player, &shared, output_rate)
+                if let Err(error) = play(&player, &shared)
                     && !player.stopped()
                 {
                     player.fail(error.to_string());
@@ -274,11 +282,40 @@ impl Audio {
 
     pub fn poll(&mut self) -> Result<()> {
         // The device went away (headphones unplugged): reopen the default one,
-        // keeping what was queued.
+        // keeping what was queued if it plays at the same sample rate. If not,
+        // go back to what was being heard and prepare it again for the new one:
+        // the queued samples would play at the wrong speed and pitch.
         if self.session.is_some() && self.shared.failed.load(Ordering::Acquire) {
-            self.output_rate()?;
+            let heard = self.audible();
+            let completed = self.completed();
+            let before = self
+                .session
+                .as_ref()
+                .map(|s| s.state.output_rate.load(Ordering::Acquire));
+            let now = self.output_rate()?;
+            if before != Some(now) && !completed {
+                self.change_output_rate(now, heard);
+            }
         }
         Ok(())
+    }
+
+    fn change_output_rate(&self, rate: u32, heard: Option<(usize, f64)>) {
+        let Some(session) = &self.session else { return };
+        let state = &session.state;
+        // First, so it can never drop what is queued at the new rate; whatever
+        // the player still adds at the old one, it flushes as it moves.
+        self.shared.lock().flush();
+        let mut inner = state.lock();
+        state.output_rate.store(rate, Ordering::Release);
+        // A move already asked for stands.
+        if inner.seek.is_none() {
+            let (item, ms) = heard.unwrap_or((inner.decoding, inner.range_start_ms as f64));
+            inner.seek = Some((item, ms.max(0.) as u64));
+        }
+        drop(inner);
+        state.changed.notify_all();
+        self.shared.space.notify_all();
     }
 
     pub fn stop(&mut self) -> Result<()> {
@@ -291,6 +328,8 @@ impl Audio {
         let mut queue = self.shared.lock();
         queue.flush();
         queue.paused = false;
+        // Whatever the ended session still had in hand is refused.
+        queue.owner += 1;
         Ok(())
     }
 
@@ -604,8 +643,9 @@ fn set_recording(
 /// The player thread: decodes each item in turn, stretches it to the current
 /// rate and keeps the device queue about `QUEUE_SECONDS` full. Seeks restart
 /// it at the requested item and time.
-fn play(state: &SessionState, shared: &Shared, output_rate: u32) -> Result<()> {
-    let target = (output_rate as f64 * QUEUE_SECONDS) as u64;
+fn play(state: &SessionState, shared: &Shared) -> Result<()> {
+    let mut output_rate = state.output_rate.load(Ordering::Acquire);
+    let mut target = (output_rate as f64 * QUEUE_SECONDS) as u64;
     let mut stretch = Stretch::new(output_rate, 0);
     let mut out = Vec::new();
     let mut pcm = Vec::new();
@@ -616,9 +656,21 @@ fn play(state: &SessionState, shared: &Shared, output_rate: u32) -> Result<()> {
         if state.stopped() {
             return Ok(());
         }
-        let seek = state.lock().seek.take();
+        let seek = {
+            let mut inner = state.lock();
+            let seek = inner.seek.take();
+            if seek.is_some() {
+                output_rate = state.output_rate.load(Ordering::Acquire);
+            }
+            seek
+        };
         if let Some((to_item, ms)) = seek {
-            shared.lock().flush();
+            let Some(mut queue) = shared.lock_for(state.owner) else {
+                return Ok(());
+            };
+            queue.flush();
+            drop(queue);
+            target = (output_rate as f64 * QUEUE_SECONDS) as u64;
             let next = stretch.input_end() + output_rate as i64;
             stretch = Stretch::new(output_rate, next);
             let mut inner = state.lock();
@@ -750,7 +802,11 @@ fn top_up(
                 Fill::NeedsInput
             };
         };
-        shared.lock().push(out, block.source, block.rate);
+        // Full sends the caller back to notice that its session has ended.
+        let Some(mut queue) = shared.lock_for(state.owner) else {
+            return Fill::Full;
+        };
+        queue.push(out, block.source, block.rate);
         produced = true;
     }
 }

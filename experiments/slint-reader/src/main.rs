@@ -80,6 +80,7 @@ mod app_core;
 #[allow(dead_code)]
 #[path = "../../../windows/QuranMushaf.Native/src/data.rs"]
 mod data;
+mod fast_connect;
 #[cfg(windows)]
 #[allow(dead_code)]
 #[path = "../../../windows/QuranMushaf.Native/src/outlines.rs"]
@@ -113,6 +114,7 @@ mod render;
 mod render;
 mod shortcuts;
 mod surah_search;
+mod swipe;
 mod theme;
 mod turn_queue;
 // The portable page renderer: HarfRust shaping, Skrifa outlines, tiny-skia.
@@ -171,7 +173,6 @@ struct View {
 }
 #[derive(Clone)]
 struct RenderRequest {
-    motion: bool,
     navigation: bool,
     from_page: i32,
     generation: i32,
@@ -297,6 +298,11 @@ impl Queue {
             self.wake.notify_one();
         }
     }
+    fn drop_neighbors(&self) {
+        if let Ok(mut p) = self.pending.lock() {
+            p.prefetch.clear();
+        }
+    }
     /// Prepares the spreads on both sides, the one in the reading direction
     /// first: after a turn forward the next turn is most likely forward too,
     /// and the spread just left is the one to come back to.
@@ -336,7 +342,6 @@ struct RenderOutput {
 /// Juz, hizb and rub starts, and the last verse of each page.
 type SectionData = ([Vec<(u32, u32)>; 3], Vec<(u32, u32)>);
 enum Output {
-    Motion(i32, u32, f32, bool, page_animation::Surface, f64),
     Render(i32, std::result::Result<RenderOutput, String>),
     Search(i32, std::result::Result<Vec<SearchResult>, String>),
     Pick(i32, PickKind, std::result::Result<Option<Verse>, String>),
@@ -416,7 +421,6 @@ fn start_worker(
         }
         let mut native_generation = 0;
         let mut prepared = page_cache::Cache::<View, reader::Prepared>::default();
-        let mut previous: Option<(View, page_animation::Surface)> = None;
         while let Some(task) = work.next() {
             let output = match task {
                 Task::Render(request) => {
@@ -457,7 +461,13 @@ fn start_worker(
                         })
                     })
                     .map_err(|error| error.to_string());
-                    if let Ok(output) = &result {
+                    // While reciting, every word changes the page's key, so a
+                    // neighbour drawn now would be thrown away at the next word.
+                    let listening = v.style.recite != 0
+                        && recite_view::current().is_some_and(|r| r.current.is_some());
+                    if listening {
+                        work.drop_neighbors();
+                    } else if let Ok(output) = &result {
                         let r = &output.raster;
                         work.prepare_neighbors(
                             request.generation,
@@ -465,76 +475,6 @@ fn start_worker(
                             r.single_page,
                             request.navigation && (v.page as i32) < request.from_page,
                         );
-                        let next = page_animation::Surface {
-                            pixels: Arc::new(r.rgba.clone()),
-                            width: r.pixel_width,
-                            height: r.pixel_height,
-                            source: r.source,
-                        };
-                        if let Some((old_view, old)) = &previous {
-                            let theme_turn =
-                                old_view.page == v.page && old_view.style.theme != v.style.theme;
-                            // Page turns are presented by Slint from the two retained
-                            // native textures. Only theme recoloring still needs this
-                            // bounded software compositor; never upload a whole
-                            // newly composed spread for every page-turn frame.
-                            if request.motion
-                                && old_view.page as i32 == request.from_page
-                                && old.compatible(&next)
-                                && theme_turn
-                                && old_view.width == v.width
-                                && old_view.height == v.height
-                                && old_view.scale == v.scale
-                            {
-                                let began = Instant::now();
-                                let duration = 0.18;
-                                loop {
-                                    let pending = work.pending.lock().ok();
-                                    if pending
-                                        .as_ref()
-                                        .is_none_or(|p| p.stop || p.render.is_some())
-                                    {
-                                        break;
-                                    }
-                                    drop(pending);
-                                    let t = began.elapsed().as_secs_f32() / duration;
-                                    if t >= 1. {
-                                        break;
-                                    }
-                                    let p = page_animation::eased(t);
-                                    let frame_start = Instant::now();
-                                    let pixels = page_animation::blend(
-                                        old,
-                                        &next,
-                                        p,
-                                        old_view.style.theme,
-                                        v.style.theme,
-                                    );
-                                    if !send(Output::Motion(
-                                        request.generation,
-                                        v.style.theme,
-                                        p,
-                                        theme_turn,
-                                        page_animation::Surface {
-                                            pixels: Arc::new(pixels),
-                                            ..next.clone()
-                                        },
-                                        frame_start.elapsed().as_secs_f64() * 1000.,
-                                    )) {
-                                        return;
-                                    }
-                                    if let Ok(pending) = work.pending.lock() {
-                                        let _ = work.wake.wait_timeout_while(
-                                            pending,
-                                            Duration::from_micros(16_667)
-                                                .saturating_sub(frame_start.elapsed()),
-                                            |p| !p.stop && p.render.is_none(),
-                                        );
-                                    }
-                                }
-                            }
-                        }
-                        previous = Some((v, next));
                     }
                     Output::Render(request.generation, result)
                 }
@@ -682,7 +622,6 @@ struct State {
     last: Value,
     qa_pixels: Option<(Vec<u8>, u32, u32)>,
     qa: bool,
-    motion_times: Vec<f64>,
     motion_progress: f32,
     turn_last_redraw: Option<Instant>,
     turns: turn_queue::TurnQueue,
@@ -758,11 +697,24 @@ fn request_render_with_intent(
     if state.requested == Some(view) {
         return;
     }
+    // The clock's next minute is the only change: it waits for the pages to
+    // settle (it is checked every 30 seconds) rather than stop a turn.
+    if state.requested.is_some_and(|shown| {
+        View {
+            clock_minute: shown.clock_minute,
+            ..view
+        } == shown
+    }) && (!state.turns.is_empty()
+        || ui.get_turn_running()
+        || ui.get_drag_active()
+        || ui.get_render_busy())
+    {
+        return;
+    }
     // Jumps, resizes and setting changes replace whatever was waiting to turn.
     if !navigation {
         state.turns.clear();
     }
-    state.motion_times.clear();
     state.motion_progress = 0.;
     state.turn_last_redraw = None;
     state.turn_redraw_intervals.clear();
@@ -790,7 +742,7 @@ fn request_render_with_intent(
     ui.set_turn_priming(false);
     ui.set_previous_book(slint::Image::default());
     ui.set_next_book(slint::Image::default());
-    ui.set_turn_blend(0.);
+    ui.set_page_fading(false);
     ui.set_render_generation(generation);
     ui.set_render_busy(true);
     ui.set_render_status(
@@ -802,7 +754,6 @@ fn request_render_with_intent(
         .into(),
     );
     queue.push(Task::Render(RenderRequest {
-        motion: ui.get_motion_enabled(),
         navigation,
         from_page: ui.get_rendered_page(),
         generation,
@@ -946,9 +897,12 @@ fn next_queued_turn(ui: &ReaderWindow, state: &Rc<RefCell<State>>) {
         return;
     }
     let next = state.borrow_mut().turns.pop();
-    if let Some(delta) = next {
+    if let Some(turn) = next {
         if ui.get_panel().is_empty() && !ui.get_context_open() {
-            ui.invoke_navigate(delta);
+            if turn.swiped {
+                turn_queue::set_next_ms(turn_queue::WAITING_SWIPE_MS);
+            }
+            ui.invoke_navigate(turn.steps);
         } else {
             state.borrow_mut().turns.clear();
         }
@@ -970,6 +924,84 @@ fn search_entry(hit: &SearchResult) -> SearchEntry {
 /// How many redraws the window system has delivered, for `QR_TIMING`.
 static REDRAW_EVENTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// `QR_SWIPE_TEST=1` swipes by itself and logs how far the page has turned, for
+/// checking page turns on a computer whose trackpad is out of reach. Each
+/// swipe is (pause before it in ms, reports, pixels per report, ms between).
+fn swipe_test(ui: &ReaderWindow) {
+    const SWIPES: [(u64, u32, f64, u64); 16] = [
+        (3000, 14, 45., 8),
+        (350, 14, 45., 8),
+        (350, 14, 45., 8),
+        (5000, 14, -45., 8),
+        (350, 14, -45., 8),
+        (5000, 40, 8., 12),
+        (5000, 6, 60., 8),
+        (3000, 8, 70., 8),
+        (110, 8, 70., 8),
+        (110, 8, 70., 8),
+        (110, 8, 70., 8),
+        (110, 8, 70., 8),
+        (110, 8, 70., 8),
+        (110, 8, 70., 8),
+        (110, 8, 70., 8),
+        (2500, 14, 45., 8),
+    ];
+    use winit::event::TouchPhase;
+    let mut script = Vec::new();
+    let mut at = 0;
+    for (number, (pause, reports, pixels, gap)) in SWIPES.into_iter().enumerate() {
+        at += pause;
+        script.push((at, number, 0., TouchPhase::Started));
+        for _ in 0..reports {
+            at += gap;
+            script.push((at, number, pixels, TouchPhase::Moved));
+        }
+        at += gap;
+        script.push((at, number, 0., TouchPhase::Ended));
+    }
+    let began = Instant::now();
+    let mut swipe = swipe::Swipe::default();
+    let mut next = 0;
+    let mut last = String::new();
+    let weak = ui.as_weak();
+    let timer = Rc::new(slint::Timer::default());
+    let kept = timer.clone();
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(4),
+        move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let now = began.elapsed().as_millis() as u64;
+            while let Some(&(at, number, x, phase)) = script.get(next) {
+                if at > now {
+                    break;
+                }
+                if phase != TouchPhase::Moved {
+                    eprintln!("[swipe] {now} swipe {number} {phase:?}");
+                }
+                qa_swipe(&ui, &mut swipe, x, phase);
+                next += 1;
+            }
+            let shown = format!(
+                "page {} running {} priming {} drag {} progress {:.2}",
+                ui.get_page(),
+                ui.get_turn_running(),
+                ui.get_turn_priming(),
+                ui.get_drag_active(),
+                ui.get_turn_progress()
+            );
+            if shown != last {
+                eprintln!("[swipe] {now} {shown}");
+                last = shown;
+            }
+            if next == script.len() && now > script[next - 1].0 + 2000 {
+                kept.stop();
+                let _ = slint::quit_event_loop();
+            }
+        },
+    );
+}
+
 /// Lets a turn move once its first frame, held at zero, has been painted.
 fn release_primed_turn(
     ui: &ReaderWindow,
@@ -983,6 +1015,136 @@ fn release_primed_turn(
     state.borrow_mut().primed_turns += 1;
     ui.set_turn_priming(false);
     settle_turn(ui, state, queue);
+}
+
+/// One trackpad report, `x` logical pixels sideways, for the interface test.
+fn qa_swipe(ui: &ReaderWindow, swipe: &mut swipe::Swipe, x: f64, phase: winit::event::TouchPhase) {
+    let delta =
+        winit::event::MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(x, 0.));
+    swipe_scrolled(ui, swipe, delta, phase, 1.);
+}
+
+/// Shows the full-screen layout whenever the window really is full screen.
+#[cfg(target_os = "macos")]
+fn follow_native_fullscreen(ui: &ReaderWindow) {
+    if let Some(native) = ui
+        .window()
+        .with_winit_window(|window| window.fullscreen().is_some())
+        && native != ui.get_fullscreen()
+    {
+        ui.set_fullscreen(native);
+    }
+}
+
+/// Sideways scrolling over the open Mushaf turns its pages (see swipe.rs).
+/// Takes a control's hint away on any press, key or scrolling, and as soon as
+/// the pointer is off that control. This does not rely on the control itself,
+/// which may be gone by then: the button that starts a download is replaced by
+/// its progress, for example.
+fn dismiss_hint(ui: &ReaderWindow, event: &winit::event::WindowEvent, scale: f64) {
+    use winit::event::WindowEvent;
+    let hints = ui.global::<Hints>();
+    if hints.get_text().is_empty() {
+        return;
+    }
+    let away = match event {
+        WindowEvent::CursorMoved { position, .. } => {
+            let (x, y) = ((position.x / scale) as f32, (position.y / scale) as f32);
+            x < hints.get_x() - 1.
+                || y < hints.get_y() - 1.
+                || x > hints.get_x() + hints.get_w() + 1.
+                || y > hints.get_y() + hints.get_h() + 1.
+        }
+        WindowEvent::MouseInput { .. }
+        | WindowEvent::KeyboardInput { .. }
+        | WindowEvent::MouseWheel { .. }
+        | WindowEvent::CursorLeft { .. }
+        | WindowEvent::Resized(_)
+        | WindowEvent::Focused(false) => true,
+        _ => false,
+    };
+    if away {
+        hints.invoke_clear();
+    }
+}
+
+fn swipe_scrolled(
+    ui: &ReaderWindow,
+    swipe: &mut swipe::Swipe,
+    delta: winit::event::MouseScrollDelta,
+    phase: winit::event::TouchPhase,
+    scale: f64,
+) {
+    use winit::event::{MouseScrollDelta, TouchPhase};
+    static START: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
+    let now = START.elapsed().as_secs_f64() * 1000.;
+    let action = if !ui.invoke_swipe_allowed() {
+        // A panel or menu is open: it scrolls, and the page stays.
+        swipe.cancel()
+    } else {
+        match delta {
+            MouseScrollDelta::LineDelta(x, y) => swipe.lines(x.into(), y.into(), now),
+            MouseScrollDelta::PixelDelta(delta) => swipe.pixels(
+                delta.x / scale,
+                delta.y / scale,
+                match phase {
+                    TouchPhase::Started => swipe::Phase::Started,
+                    TouchPhase::Moved => swipe::Phase::Moved,
+                    TouchPhase::Ended => swipe::Phase::Ended,
+                    TouchPhase::Cancelled => swipe::Phase::Cancelled,
+                },
+                now,
+            ),
+        }
+    };
+    if portable_render::timing_enabled()
+        && (phase != TouchPhase::Moved || action != swipe::Action::None)
+        && !matches!(action, swipe::Action::Progress(_))
+    {
+        eprintln!(
+            "[fingers] {now:.0} {phase:?} {delta:?} {action:?} racing {}",
+            swipe.racing()
+        );
+    }
+    apply_swipe(ui, swipe, action);
+}
+
+fn apply_swipe(ui: &ReaderWindow, swipe: &mut swipe::Swipe, action: swipe::Action) {
+    use swipe::Action;
+    match action {
+        Action::None => {}
+        Action::Begin(direction) => {
+            // With motion off there is no fold to hold; letting go turns.
+            // Racing through the book, pages change without turning.
+            if ui.get_motion_enabled() && !ui.get_drag_active() && !swipe.racing() {
+                turn_queue::set_racing(false);
+                ui.set_turn_top(false);
+                ui.invoke_begin_page_drag(direction);
+                if ui.get_drag_active() {
+                    ui.invoke_follow_swipe();
+                    return;
+                }
+            }
+            swipe.refuse();
+        }
+        Action::Progress(progress) => {
+            if ui.get_drag_active() {
+                // The page follows at a speed the eye can keep up with.
+                ui.set_swipe_target(progress);
+            }
+        }
+        Action::End(finish) => {
+            ui.set_drag_release_speed(swipe.release_speed() as f32);
+            ui.invoke_end_page_drag(finish);
+            ui.set_drag_release_speed(-1.);
+        }
+        Action::Step(direction) => {
+            turn_queue::set_racing(swipe.racing());
+            ui.set_drag_release_speed(swipe.release_speed() as f32);
+            ui.invoke_navigate(direction);
+            ui.set_drag_release_speed(-1.);
+        }
+    }
 }
 
 /// Records a running turn's progress every 16 ms, for QA only. On macOS the
@@ -1047,8 +1209,8 @@ fn advance_paced_turn(
         {
             let elapsed_ms = elapsed_ms + step;
             let t = elapsed_ms as f32 / duration_ms as f32;
-            // Cubic ease-out closely follows the declarative turn curve.
-            ui.set_paced_turn_progress(1. - (1. - t).powi(3));
+            // Quadratic ease-out, as the declarative turn curve.
+            ui.set_paced_turn_progress(1. - (1. - t).powi(2));
             advance_paced_turn(&ui, &state, generation, duration_ms, elapsed_ms, finish);
         }
     });
@@ -1083,35 +1245,7 @@ fn settle_turn(ui: &ReaderWindow, state: &Rc<RefCell<State>>, queue: &Arc<Queue>
     let finish_state = state.clone();
     let queue = queue.clone();
     let finish = move |ui: &ReaderWindow| {
-        if finish_state.borrow().generation != generation || !ui.get_turn_running() {
-            return;
-        }
-        ui.set_book_image(if commit {
-            ui.get_next_book()
-        } else {
-            ui.get_previous_book()
-        });
-        ui.set_rendered_page(if commit {
-            ui.get_turn_target_page()
-        } else {
-            original as i32
-        });
-        ui.set_turn_running(false);
-        #[cfg(target_os = "macos")]
-        if pace {
-            finish_state.borrow_mut().pace_first_turn = false;
-            ui.set_paced_turn_progress(-1.);
-        }
-        ui.set_turn_priming(false);
-        ui.set_drag_canceling(false);
-        ui.set_previous_book(slint::Image::default());
-        ui.set_next_book(slint::Image::default());
-        ui.set_render_busy(false);
-        if commit {
-            next_queued_turn(ui, &finish_state);
-        } else {
-            set_page(ui, &finish_state, &queue, original, None);
-        }
+        finish_turn(ui, &finish_state, &queue, generation, commit, original);
     };
     #[cfg(target_os = "macos")]
     if pace {
@@ -1124,6 +1258,46 @@ fn settle_turn(ui: &ReaderWindow, state: &Rc<RefCell<State>>, queue: &Arc<Queue>
             finish(&ui);
         }
     });
+}
+
+/// Ends the running turn: on its new page, or back on `original`.
+fn finish_turn(
+    ui: &ReaderWindow,
+    state: &Rc<RefCell<State>>,
+    queue: &Arc<Queue>,
+    generation: i32,
+    commit: bool,
+    original: u32,
+) {
+    if state.borrow().generation != generation || !ui.get_turn_running() {
+        return;
+    }
+    ui.set_book_image(if commit {
+        ui.get_next_book()
+    } else {
+        ui.get_previous_book()
+    });
+    ui.set_rendered_page(if commit {
+        ui.get_turn_target_page()
+    } else {
+        original as i32
+    });
+    ui.set_turn_running(false);
+    #[cfg(target_os = "macos")]
+    if ui.get_paced_turn_progress() >= 0. {
+        state.borrow_mut().pace_first_turn = false;
+        ui.set_paced_turn_progress(-1.);
+    }
+    ui.set_turn_priming(false);
+    ui.set_drag_canceling(false);
+    ui.set_previous_book(slint::Image::default());
+    ui.set_next_book(slint::Image::default());
+    ui.set_render_busy(false);
+    if commit {
+        next_queued_turn(ui, state);
+    } else {
+        set_page(ui, state, queue, original, None);
+    }
 }
 
 /// Make the page raster transparent outside its rounded paper frame, so the
@@ -1249,36 +1423,6 @@ fn apply_output(ui: &ReaderWindow, state: &Rc<RefCell<State>>, queue: &Arc<Queue
                 s.prefetch_bytes = bytes;
             }
         }
-        Output::Motion(id, theme, phase, theme_turn, frame, compute_ms) => {
-            if id == state.borrow().generation {
-                let mut pixels = SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
-                    &frame.pixels,
-                    frame.width,
-                    frame.height,
-                );
-                clear_outside_frame(
-                    &mut pixels,
-                    ui.get_image_w(),
-                    ui.get_image_h(),
-                    [
-                        ui.get_book_x(),
-                        ui.get_book_y(),
-                        ui.get_book_w(),
-                        ui.get_book_h(),
-                    ],
-                );
-                ui.set_presented_theme(theme as i32);
-                ui.set_theme_phase(if theme_turn { phase } else { 1. });
-                let mut s = state.borrow_mut();
-                s.motion_progress = phase;
-                if s.motion_times.len() < 128 {
-                    s.motion_times.push(compute_ms);
-                }
-                drop(s);
-                ui.set_previous_book(slint::Image::from_rgba8(pixels));
-                ui.set_turn_blend(1.);
-            }
-        }
         Output::Render(id, Ok(output)) => {
             let mut s = state.borrow_mut();
             if id != s.generation {
@@ -1287,7 +1431,7 @@ fn apply_output(ui: &ReaderWindow, state: &Rc<RefCell<State>>, queue: &Arc<Queue
             let r = output.raster;
             let old_book = ui.get_book_image();
             let old_page = ui.get_rendered_page();
-            let native_turn = output.navigation
+            let can_turn = output.navigation
                 && output.study.is_none()
                 && ui.get_panel().is_empty()
                 && !ui.get_study_closing()
@@ -1303,6 +1447,9 @@ fn apply_output(ui: &ReaderWindow, state: &Rc<RefCell<State>>, queue: &Arc<Queue
                 && s.requested
                     .is_some_and(|view| ui.get_presented_theme() == view.style.theme as i32)
                 && page_animation::turn_raster_fits(r.rgba.len());
+            // Racing through the book: the new pages just fade in.
+            let racing = can_turn && turn_queue::racing();
+            let native_turn = can_turn && !racing;
             let mut buffer = SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
                 &r.rgba,
                 r.pixel_width,
@@ -1350,7 +1497,7 @@ fn apply_output(ui: &ReaderWindow, state: &Rc<RefCell<State>>, queue: &Arc<Queue
                 );
             }
             s.probe = output.probe;
-            s.last = json!({"generation":output.generation,"page":output.page,"nativePreparationMs":r.elapsed_ms,"pixelWidth":r.pixel_width,"pixelHeight":r.pixel_height,"transferBytes":r.rgba.len(),"source":[r.source.x,r.source.y,r.source.w,r.source.h],"bookBounds":[r.book_bounds.x,r.book_bounds.y,r.book_bounds.w,r.book_bounds.h],"singlePage":r.single_page,"interactiveLines":r.interactive_lines,"pixelFingerprintNotAuthenticityHash":format!("{:016x}",r.rgba_fingerprint),"probe":output.probe});
+            s.last = json!({"generation":output.generation,"page":output.page,"nativePreparationMs":r.elapsed_ms,"pixelWidth":r.pixel_width,"pixelHeight":r.pixel_height,"transferBytes":r.rgba.len(),"source":[r.source.x,r.source.y,r.source.w,r.source.h],"bookBounds":[r.book_bounds.x,r.book_bounds.y,r.book_bounds.w,r.book_bounds.h],"singlePage":r.single_page,"interactiveLines":r.interactive_lines,"pixelFingerprintNotAuthenticityHash":if s.qa { format!("{:016x}", reader::fingerprint(&r.rgba)) } else { String::new() },"probe":output.probe});
             s.last["prefetched"] = json!(output.prefetched);
             if s.qa {
                 // What Slint is given: the raster with the margin outside the rounded
@@ -1360,14 +1507,29 @@ fn apply_output(ui: &ReaderWindow, state: &Rc<RefCell<State>>, queue: &Arc<Queue
             // UI property change callbacks may open a panel and clear hover,
             // both of which access State. Never hold its borrow across them.
             drop(s);
-            ui.set_previous_book(if native_turn {
+            // A new theme on the same page fades in over the old one, on the
+            // GPU, with the interface colours following (start-theme-fade).
+            let theme_fade = !native_turn
+                && ui.get_motion_enabled()
+                && presented_theme != ui.get_presented_theme()
+                && old_page == output.page as i32
+                && old_book.size().width == r.pixel_width
+                && old_book.size().height == r.pixel_height
+                && ui.get_image_w() == r.source.w
+                && ui.get_image_h() == r.source.h;
+            ui.set_previous_book(if native_turn || theme_fade || racing {
                 old_book
             } else {
                 slint::Image::default()
             });
-            ui.set_turn_blend(0.);
+            ui.set_page_fading(false);
             ui.set_presented_theme(presented_theme);
             ui.set_theme_phase(1.);
+            if theme_fade {
+                ui.invoke_start_theme_fade();
+            } else {
+                ui.set_theme_fading(false);
+            }
             let next_book = slint::Image::from_rgba8(buffer);
             if native_turn {
                 ui.set_turn_priming(true);
@@ -1394,7 +1556,7 @@ fn apply_output(ui: &ReaderWindow, state: &Rc<RefCell<State>>, queue: &Arc<Queue
                         return;
                     }
                     s.prime_scheduled = Some(generation);
-                    let turn_ms = turn_queue::turn_ms(!s.turns.is_empty());
+                    let turn_ms = turn_queue::next_turn_ms(!s.turns.is_empty());
                     let keep_release_ms = s.drag_finish.is_some();
                     drop(s);
                     if !cfg!(target_os = "macos") && portable_render::timing_enabled() {
@@ -1414,6 +1576,9 @@ fn apply_output(ui: &ReaderWindow, state: &Rc<RefCell<State>>, queue: &Arc<Queue
             } else {
                 ui.set_book_image(next_book);
                 ui.set_next_book(slint::Image::default());
+                if racing {
+                    ui.invoke_start_page_fade();
+                }
             }
             ui.set_image_x(r.source.x);
             ui.set_image_y(r.source.y);
@@ -1424,6 +1589,7 @@ fn apply_output(ui: &ReaderWindow, state: &Rc<RefCell<State>>, queue: &Arc<Queue
             ui.set_book_y(r.book_bounds.y - r.source.y);
             ui.set_book_w(r.book_bounds.w);
             ui.set_book_h(r.book_bounds.h);
+            ui.set_book_single(r.single_page);
             if !native_turn {
                 ui.set_rendered_page(output.page as i32);
             }
@@ -1724,6 +1890,11 @@ fn study_markdown(body: &str, quran: &str) -> String {
         if index > 0 {
             out.push_str("  \n");
         }
+        // Markdown would drop a blank line, and with it the gap it makes.
+        if line.trim().is_empty() {
+            out.push('\u{a0}');
+            continue;
+        }
         // A colour run never spans lines; it is reopened on the next one.
         if depth > 0 {
             out.push_str(&format!("<font color=\"{quran}\">"));
@@ -1761,6 +1932,45 @@ fn restyle_study(ui: &ReaderWindow) {
     let styled = slint::StyledText::from_markdown(&study_markdown(&body, quran))
         .unwrap_or_else(|_| slint::StyledText::from_plain_text(body.as_str()));
     ui.set_study_styled(styled);
+    let arabic = mostly_arabic(&body);
+    ui.set_study_spacious(arabic);
+    ui.set_study_plain(if arabic {
+        spacious_arabic(&body).into()
+    } else {
+        Default::default()
+    });
+}
+
+/// Whether most letters of `text` are Arabic script.
+fn mostly_arabic(text: &str) -> bool {
+    let (mut arabic, mut letters) = (0usize, 0usize);
+    for c in text.chars().filter(|c| c.is_alphabetic()) {
+        letters += 1;
+        if matches!(c, '\u{0600}'..='\u{06FF}' | '\u{0750}'..='\u{077F}' | '\u{08A0}'..='\u{08FF}' | '\u{FB50}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
+        {
+            arabic += 1;
+        }
+    }
+    letters > 0 && arabic * 2 > letters
+}
+
+/// Arabic study text for the plain text view, which can space its lines (the
+/// styled view cannot). Quran words quoted in {braces} get the Mushaf's ornate
+/// brackets, as colour is not available there, and each space between words
+/// is widened by a thin space before it. Letter spacing is not used: it would
+/// pull the joined Arabic letters apart.
+fn spacious_arabic(body: &str) -> String {
+    let mut out = String::with_capacity(body.len() * 11 / 10);
+    for c in body.chars() {
+        match c {
+            '{' => out.push('\u{FD3F}'),
+            '}' => out.push('\u{FD3E}'),
+            // Thin space first, so a line breaks only after the whole gap.
+            ' ' => out.push_str("\u{2009} "),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// The surah being read, marked in the search list: the surah of the last
@@ -2071,6 +2281,7 @@ struct Qa {
     maximized_turns: u32,
     maximized_start_page: u32,
     fast_start_progress: f32,
+    swipe: swipe::Swipe,
     shaded_turns: u32,
     done: bool,
 }
@@ -2238,7 +2449,7 @@ impl Qa {
                     self.phase = 110;
                     self.since = Instant::now();
                 }
-                110 if state.borrow().motion_progress > 0.2 && ui.get_render_busy() => {
+                110 if ui.get_theme_fade() > 0.2 && ui.get_theme_fade() < 0.8 => {
                     let pixels = ui.window().take_snapshot()?;
                     png(
                         &self.output.join("theme-transition.png"),
@@ -2252,15 +2463,15 @@ impl Qa {
                     if !ui.get_render_busy()
                         && self.since.elapsed() > Duration::from_millis(400) =>
                 {
-                    if state.borrow().motion_times.len() < 2
+                    if self.phase != 111
                         || ui.get_presented_theme() != ui.get_theme()
-                        || ui.get_theme_phase() != 1.
+                        || ui.get_theme_fade() != 0.
                     {
                         return Err("Theme transition did not present and settle".into());
                     }
                     json_file(
                         &self.output.join("theme-qa.json"),
-                        &json!({"passed":true,"presentedFrames":state.borrow().motion_times.len(),"workerComposeMs":state.borrow().motion_times}),
+                        &json!({"passed":true,"fade":"GPU crossfade of the retained page with the interface colours"}),
                     )?;
                     ui.invoke_fullscreen_requested();
                     self.phase = 103;
@@ -2785,6 +2996,80 @@ impl Qa {
                     json_file(
                         &self.output.join("corner-drag-qa.json"),
                         &json!({"passed":true,"pointerRouting":true,"commit":true,"cancelRestoresOriginal":true,"visibleSpreadDoesNotTurn":true,"edgeClickTurns":true,"beforeMovementPixelChanges":0,"smallLiftKeepsFarPage":true,"heldFullDragShowsDestination":true,"twoPageLayout":!state.borrow().last["singlePage"].as_bool().unwrap_or(false),"destination":self.expected_search_id}),
+                    )?;
+                    qa_swipe(ui, &mut self.swipe, 0., winit::event::TouchPhase::Started);
+                    qa_swipe(ui, &mut self.swipe, 15., winit::event::TouchPhase::Moved);
+                    if !ui.get_drag_active() {
+                        return Err("A two-finger swipe did not lift the page".into());
+                    }
+                    self.expected_search_id = app_core::destination(
+                        self.expected_search_id as u32,
+                        1,
+                        state.borrow().last["singlePage"].as_bool().unwrap_or(false),
+                    ) as i32;
+                    self.phase = 157;
+                    self.since = Instant::now();
+                }
+                157 if ui.get_turn_running() && !ui.get_turn_priming() => {
+                    for _ in 0..14 {
+                        qa_swipe(ui, &mut self.swipe, 15., winit::event::TouchPhase::Moved);
+                    }
+                    self.phase = 162;
+                    self.since = Instant::now();
+                }
+                162 if self.since.elapsed() > Duration::from_millis(400) => {
+                    if !(0.35..0.6).contains(&ui.get_drag_progress()) {
+                        return Err("The page did not follow the fingers".into());
+                    }
+                    qa_swipe(ui, &mut self.swipe, 0., winit::event::TouchPhase::Ended);
+                    self.phase = 158;
+                }
+                158 if !ui.get_render_busy() => {
+                    if state.borrow().page != self.expected_search_id as u32 || ui.get_drag_active()
+                    {
+                        return Err("A two-finger swipe did not turn the page".into());
+                    }
+                    qa_swipe(ui, &mut self.swipe, 0., winit::event::TouchPhase::Started);
+                    qa_swipe(ui, &mut self.swipe, 15., winit::event::TouchPhase::Moved);
+                    self.phase = 159;
+                    self.since = Instant::now();
+                }
+                159 if ui.get_turn_running()
+                    && !ui.get_turn_priming()
+                    && self.since.elapsed() > Duration::from_millis(250) =>
+                {
+                    qa_swipe(ui, &mut self.swipe, 0., winit::event::TouchPhase::Ended);
+                    self.phase = 160;
+                    self.since = Instant::now();
+                }
+                160 if !ui.get_render_busy()
+                    && self.since.elapsed() > Duration::from_millis(300) =>
+                {
+                    if state.borrow().page != self.expected_search_id as u32 || ui.get_drag_active()
+                    {
+                        return Err("A short two-finger swipe did not fall back".into());
+                    }
+                    // Windows: sideways scrolling without the fingers' landing.
+                    swipe_scrolled(
+                        ui,
+                        &mut self.swipe,
+                        winit::event::MouseScrollDelta::LineDelta(-2., 0.),
+                        winit::event::TouchPhase::Moved,
+                        1.,
+                    );
+                    self.phase = 161;
+                    self.since = Instant::now();
+                }
+                161 if !ui.get_render_busy()
+                    && self.since.elapsed() > Duration::from_millis(600) =>
+                {
+                    let page = state.borrow().page;
+                    if page >= self.expected_search_id as u32 {
+                        return Err("Sideways scrolling did not turn the page back".into());
+                    }
+                    json_file(
+                        &self.output.join("swipe-qa.json"),
+                        &json!({"passed":true,"followsFingers":true,"turns":true,"shortSwipeFallsBack":true,"lineScrollTurnsBack":true}),
                     )?;
                     ui.set_panel("search".into());
                     self.phase = 170;
@@ -3662,7 +3947,44 @@ fn run() -> Result<()> {
         let state = state.clone();
         let queue = queue.clone();
         let modifiers = std::cell::Cell::new(winit::keyboard::ModifiersState::empty());
-        ui.window().on_winit_window_event(move |_, event| {
+        let swipe = RefCell::new(swipe::Swipe::default());
+        #[cfg(target_os = "macos")]
+        let fullscreen_timer = slint::Timer::default();
+        ui.window().on_winit_window_event(move |window, event| {
+            if let Some(ui) = weak.upgrade() {
+                dismiss_hint(&ui, event, f64::from(window.scale_factor()));
+                if let winit::event::WindowEvent::MouseWheel { delta, phase, .. } = event {
+                    swipe_scrolled(
+                        &ui,
+                        &mut swipe.borrow_mut(),
+                        *delta,
+                        *phase,
+                        f64::from(window.scale_factor()),
+                    );
+                }
+                if matches!(event, winit::event::WindowEvent::Focused(false)) {
+                    let action = swipe.borrow_mut().cancel();
+                    apply_swipe(&ui, &mut swipe.borrow_mut(), action);
+                }
+                // The green button changes full screen without asking the app.
+                #[cfg(target_os = "macos")]
+                if matches!(event, winit::event::WindowEvent::Resized(_)) {
+                    if !ui.get_fullscreen() {
+                        follow_native_fullscreen(&ui);
+                    }
+                    // Leaving is only reported once its animation has ended.
+                    let weak = weak.clone();
+                    fullscreen_timer.start(
+                        slint::TimerMode::SingleShot,
+                        Duration::from_millis(900),
+                        move || {
+                            if let Some(ui) = weak.upgrade() {
+                                follow_native_fullscreen(&ui);
+                            }
+                        },
+                    );
+                }
+            }
             match event {
                 winit::event::WindowEvent::RedrawRequested => {
                     REDRAW_EVENTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -3807,10 +4129,11 @@ fn run() -> Result<()> {
                     if prime {
                         s.prime_scheduled = Some(generation);
                     }
-                    let turn_ms = turn_queue::turn_ms(!s.turns.is_empty());
+                    // Read once, by the frame that starts the turn.
+                    let turn_ms = prime.then(|| turn_queue::next_turn_ms(!s.turns.is_empty()));
                     let keep_release_ms = s.drag_finish.is_some();
                     drop(s);
-                    if prime {
+                    if let Some(turn_ms) = turn_ms {
                         if !keep_release_ms {
                             ui.set_turn_duration(turn_ms);
                         }
@@ -3879,11 +4202,35 @@ fn run() -> Result<()> {
             if let Some(ui) = weak.upgrade() {
                 // A running turn is never cancelled or restarted. Later requests
                 // wait for it, and a drag owns the page until it is released.
+                let swipe_speed = ui.get_drag_release_speed();
                 if ui.get_render_busy() {
                     if !ui.get_drag_active() {
-                        state.borrow_mut().turns.push(delta.clamp(-1, 1), false);
+                        let asked = if swipe_speed >= 0. {
+                            turn_queue::Asked::Swipe
+                        } else {
+                            turn_queue::Asked::Press
+                        };
+                        state.borrow_mut().turns.push(delta.clamp(-1, 1), asked);
+                        // Racing does not wait for the turn it overtakes.
+                        if turn_queue::racing() && ui.get_turn_running() && !ui.get_drag_canceling()
+                        {
+                            // Afterwards: the waiting turn is made through this
+                            // callback, which Slint does not run inside itself.
+                            let generation = state.borrow().generation;
+                            let weak = weak.clone();
+                            let state = state.clone();
+                            let queue = queue.clone();
+                            slint::Timer::single_shot(Duration::ZERO, move || {
+                                if let Some(ui) = weak.upgrade() {
+                                    finish_turn(&ui, &state, &queue, generation, true, 0);
+                                }
+                            });
+                        }
                     }
                     return;
+                }
+                if swipe_speed >= 0. {
+                    turn_queue::set_next_ms(turn_queue::swipe_ms(0., swipe_speed.into()));
                 }
                 if !ui.get_drag_active() {
                     ui.set_turn_top(false);
@@ -3900,8 +4247,13 @@ fn run() -> Result<()> {
                     },
                     h: ui.get_canvas_h() - 8.,
                 });
-                let target = app_core::destination(page, delta.clamp(-1, 1), geometry.single);
+                // More than one step: swipes that waited for the last turn.
+                let mut target = page;
+                for _ in 0..delta.unsigned_abs().min(turn_queue::MAX_QUEUED as u32) {
+                    target = app_core::destination(target, delta.signum(), geometry.single);
+                }
                 if target == page {
+                    turn_queue::set_next_ms(0);
                     state.borrow_mut().turns.clear();
                 }
                 set_page_with_intent(&ui, &state, &queue, target, None, true);
@@ -3913,10 +4265,16 @@ fn run() -> Result<()> {
         let weak = ui.as_weak();
         ui.on_navigate_key(move |delta, repeated| {
             if let Some(ui) = weak.upgrade() {
+                turn_queue::set_racing(false);
                 if !ui.get_render_busy() {
                     ui.invoke_navigate(delta);
                 } else if !ui.get_drag_active() {
-                    state.borrow_mut().turns.push(delta, repeated);
+                    let asked = if repeated {
+                        turn_queue::Asked::Repeat
+                    } else {
+                        turn_queue::Asked::Press
+                    };
+                    state.borrow_mut().turns.push(delta, asked);
                 }
             }
         });
@@ -3960,7 +4318,12 @@ fn run() -> Result<()> {
             {
                 let _ = ui.get_turn_progress();
                 let loaded = ui.get_turn_running();
-                ui.set_turn_duration(turn_queue::release_ms(ui.get_drag_progress()));
+                let speed = ui.get_drag_release_speed();
+                ui.set_turn_duration(if speed >= 0. {
+                    turn_queue::swipe_ms(ui.get_drag_progress(), speed.into())
+                } else {
+                    turn_queue::release_ms(ui.get_drag_progress())
+                });
                 ui.set_drag_canceling(!commit && loaded);
                 ui.set_drag_active(false);
                 if commit && !loaded {
@@ -4370,6 +4733,7 @@ fn run() -> Result<()> {
             maximized_turns: 0,
             maximized_start_page: 1,
             fast_start_progress: 0.,
+            swipe: swipe::Swipe::default(),
             shaded_turns: 0,
             done: false,
         }))
@@ -4436,6 +4800,9 @@ fn run() -> Result<()> {
     startup_mark("showing window");
     ui.show()?;
     startup_mark("window shown");
+    if std::env::var_os("QR_SWIPE_TEST").is_some() {
+        swipe_test(&ui);
+    }
     ui.window().with_winit_window(|window| {
         if let Some(icon) = window_icon() {
             window.set_window_icon(Some(icon));
@@ -4636,6 +5003,11 @@ mod study_text_tests {
             text.matches("<font").count(),
             text.matches("</font>").count()
         );
+        // The blank line above a translation's notes stays.
+        assert_eq!(
+            study_markdown("a\r\n\r\nNotes", "#000000"),
+            "a\r  \n\u{a0}  \nNotes"
+        );
         let parsed = slint::StyledText::from_markdown(&text);
         assert!(parsed.is_ok());
         assert!(
@@ -4771,7 +5143,6 @@ mod tests {
         };
         for generation in 1..100 {
             q.push(Task::Render(RenderRequest {
-                motion: false,
                 navigation: false,
                 from_page: 0,
                 generation,

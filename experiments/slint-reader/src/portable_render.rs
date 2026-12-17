@@ -50,8 +50,8 @@ pub struct VisibleLine {
 }
 
 pub struct Raster {
-    /// Premultiplied BGRA, transparent outside the book, as the native WIC raster.
-    pub bgra: Vec<u8>,
+    /// Premultiplied RGBA, transparent outside the book.
+    pub rgba: Vec<u8>,
     pub width: u32,
     pub height: u32,
     pub source: Rect,
@@ -656,23 +656,68 @@ impl Renderer {
         ink: Color,
         rtl: bool,
         align: i8,
+        avoid: &[SkRect],
     ) -> Result<()> {
         if (id == FontId::Ui && self.ui.is_none()) || text.is_empty() {
             return Ok(());
         }
         let font = self.font(id);
         let glyphs = shape_label(font, text, rtl)?;
-        let scale = size / font.units_per_em;
-        let width: f32 = glyphs.iter().map(|g| g.advance * scale).sum();
-        let x = match align {
-            -1 => rect.x,
-            1 => rect.x + rect.w - width,
-            _ => rect.x + (rect.w - width) / 2.,
+        let at = |size: f32| {
+            let scale = size / font.units_per_em;
+            let width: f32 = glyphs.iter().map(|g| g.advance * scale).sum();
+            let x = match align {
+                -1 => rect.x,
+                1 => rect.x + rect.w - width,
+                _ => rect.x + (rect.w - width) / 2.,
+            };
+            let line = (font.ascent + font.descent + font.line_gap) * size;
+            let baseline = rect.y + (rect.h - line) / 2. + (font.ascent + font.line_gap) * size;
+            let (placed, _) = place(&glyphs, &[], font, size, 0., x, baseline);
+            let placed: Vec<Placed> = placed.into_iter().filter(|p| p.id != 0).collect();
+            placed
         };
-        let line = (font.ascent + font.descent + font.line_gap) * size;
-        let baseline = rect.y + (rect.h - line) / 2. + (font.ascent + font.line_gap) * size;
-        let (placed, _) = place(&glyphs, &[], font, size, 0., x, baseline);
-        let placed: Vec<Placed> = placed.into_iter().filter(|p| p.id != 0).collect();
+        let mut size = size;
+        let mut placed = at(size);
+        if align != 0 && !avoid.is_empty() {
+            // Page units in these coordinates.
+            let unit = rect.h / 22.;
+            let mut best: Option<(i32, f32, Vec<Placed>)> = None;
+            let mut shift = (0., 0.);
+            for (cost, smaller) in LABEL_SIZES {
+                let size = size * smaller;
+                let placed = at(size);
+                // Letter by letter: a mark may reach into the gap between two.
+                let mut ink = Vec::new();
+                for glyph in &placed {
+                    ink.extend(ink_bounds(font, std::slice::from_ref(glyph), size)?);
+                }
+                if let Some((moved, by)) = clear_shift(&ink, avoid, unit, f32::from(align))
+                    && best.as_ref().is_none_or(|b| cost + moved < b.0)
+                {
+                    best = Some((cost + moved, size, placed));
+                    shift = by;
+                }
+            }
+            let (dx, dy) = shift;
+            if let Some((cost, smaller, moved)) = best
+                && cost > 0
+            {
+                #[cfg(test)]
+                print!(
+                    "[{text} {:.0},{:.0} x{:.2}] ",
+                    dx / unit,
+                    dy / unit,
+                    smaller / size
+                );
+                size = smaller;
+                placed = moved;
+                for p in &mut placed {
+                    p.x += dx;
+                    p.y += dy;
+                }
+            }
+        }
         let mut builder = PathBuilder::new();
         append(&mut builder, font, &placed, size, to_px)?;
         if let Some(path) = builder.finish() {
@@ -697,6 +742,7 @@ impl Renderer {
         rect: Rect,
         muted: Color,
         arabic: bool,
+        text_ink: &[SkRect],
     ) -> Result<()> {
         let scale = rect.h / PAGE_HEIGHT;
         let inset = 30.4 * scale;
@@ -731,6 +777,7 @@ impl Renderer {
                 muted,
                 arabic,
                 -1,
+                text_ink,
             )?;
         }
         if self.show_clock
@@ -758,6 +805,7 @@ impl Renderer {
                 muted,
                 false,
                 0,
+                &[],
             )?;
         }
         if let Some(meta) = meta {
@@ -780,6 +828,7 @@ impl Renderer {
                 muted,
                 arabic,
                 1,
+                text_ink,
             )?;
         }
         self.label(
@@ -797,6 +846,7 @@ impl Renderer {
             muted,
             arabic,
             0,
+            &[],
         )?;
         if let Some(chrome) = &self.chrome
             && let Some(mark) = section_mark(
@@ -825,6 +875,7 @@ impl Renderer {
                 muted,
                 arabic,
                 if right_page { -1 } else { 1 },
+                text_ink,
             )?;
         }
         Ok(())
@@ -991,8 +1042,16 @@ impl Renderer {
                 .as_ref()
                 .map(|p| p.fit(CONTENT_WIDTH * scale, ROW * scale))
                 .unwrap_or(1.);
+            // The first and last lines' letters: a mark rising or falling out of
+            // its row moves the page's labels aside, never the other way round.
+            let mut text_ink: Vec<SkRect> = Vec::new();
+            let (first, last) = (
+                lines.iter().map(|l| l.line_number).min(),
+                lines.iter().map(|l| l.line_number).max(),
+            );
             for line in lines.iter() {
                 let rect = dip(line.rect);
+                let outermost = Some(line.line_number) == first || Some(line.line_number) == last;
                 let source_line = page
                     .lines
                     .iter()
@@ -1029,6 +1088,20 @@ impl Renderer {
                     let mut outline_rect = rect;
                     outline_rect.x += outline_rect.w * (1. - outline_fit) / 2.;
                     outline_rect.w *= outline_fit;
+                    if outermost
+                        && let Some(boxes) =
+                            shaped.as_ref().and_then(|p| p.ink.get(&line.line_number))
+                    {
+                        let place = Transform::from_row(
+                            outline_rect.w,
+                            0.,
+                            0.,
+                            outline_rect.w,
+                            outline_rect.x,
+                            outline_rect.y + outline_rect.h / 2.,
+                        );
+                        text_ink.extend(boxes.iter().filter_map(|b| b.transform(place)));
+                    }
                     let hits = Outlines::hit_regions(shape, source, outline_rect)?;
                     self.highlights(
                         &mut pixmap,
@@ -1138,6 +1211,13 @@ impl Renderer {
                 }
                 match &line.draw {
                     Draw::Glyphs { font, size, placed } => {
+                        if outermost {
+                            for p in placed {
+                                let ink =
+                                    ink_bounds(self.font(*font), std::slice::from_ref(p), *size)?;
+                                text_ink.extend(ink.and_then(|b| b.transform(to_dip)));
+                            }
+                        }
                         let mut builder = PathBuilder::new();
                         if hidden.is_empty() {
                             append(&mut builder, self.font(*font), placed, *size, page_to_px)?;
@@ -1195,6 +1275,7 @@ impl Renderer {
                 Rect { x, y: y0, w, h },
                 muted,
                 view.arabic,
+                &text_ink,
             )?;
             if timing_enabled() {
                 timing += &format!(
@@ -1212,13 +1293,8 @@ impl Renderer {
                 began.elapsed().as_secs_f64() * 1000.
             );
         }
-        // tiny-skia is premultiplied RGBA; the app expects premultiplied BGRA.
-        let mut bgra = pixmap.take();
-        for p in bgra.as_chunks_mut::<4>().0 {
-            p.swap(0, 2);
-        }
         Ok(Raster {
-            bgra,
+            rgba: pixmap.take(),
             width: width as u32,
             height: height as u32,
             source,
@@ -1445,6 +1521,49 @@ fn shape_label(font: &Font, text: &str, rtl: bool) -> Result<Vec<crate::portable
     Ok(glyphs)
 }
 
+/// The sizes a page label may take to keep clear of the Quran text, and what
+/// each costs against moving it by one page unit.
+const LABEL_SIZES: [(i32, f32); 4] = [(0, 1.), (5, 0.93), (10, 0.86), (16, 0.8)];
+
+/// How far to move a page label, given its letters, so that its ink keeps clear
+/// of the Quran text's, with the distance in page units: not at all on nearly
+/// every page. `outward` is -1 for a label at the page's left edge and 1 at its
+/// right. It goes up a little or towards the edge, never in over the text.
+fn clear_shift(
+    letters: &[SkRect],
+    text: &[SkRect],
+    unit: f32,
+    outward: f32,
+) -> Option<(i32, (f32, f32))> {
+    const GAP: f32 = 1.5;
+    const UP: i32 = 4;
+    const OUT: i32 = 20;
+    let clear = |dx: f32, dy: f32| {
+        letters.iter().all(|ink| {
+            text.iter().all(|t| {
+                ink.left() + dx - GAP * unit >= t.right()
+                    || ink.right() + dx + GAP * unit <= t.left()
+                    || ink.top() + dy - 0.5 * GAP * unit >= t.bottom()
+                    || ink.bottom() + dy + 0.5 * GAP * unit <= t.top()
+            })
+        })
+    };
+    let mut best: Option<(i32, (f32, f32))> = None;
+    for up in 0..=UP {
+        for across in 0..=OUT {
+            let cost = up + across;
+            if best.is_some_and(|(least, _)| least <= cost) {
+                continue;
+            }
+            let (dx, dy) = (across as f32 * unit * outward, -up as f32 * unit);
+            if clear(dx, dy) {
+                best = Some((cost, (dx, dy)));
+            }
+        }
+    }
+    best
+}
+
 /// Hour and minute of the local clock.
 #[cfg(windows)]
 fn local_time() -> Option<(u16, u16)> {
@@ -1516,4 +1635,87 @@ pub fn hit_word(visible: &[VisibleLine], x: f32, y: f32) -> Option<PageWord> {
 pub fn timing_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| std::env::var_os("QR_TIMING").is_some())
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::*;
+
+    fn at(l: f32, t: f32, r: f32, b: f32) -> SkRect {
+        SkRect::from_ltrb(l, t, r, b).unwrap()
+    }
+
+    #[test]
+    fn a_page_label_keeps_clear_of_the_text() {
+        let label = at(30., 8., 70., 20.);
+        // Nothing near it: it stays where it belongs.
+        assert_eq!(
+            clear_shift(&[label], &[at(60., 24., 80., 50.)], 1., -1.),
+            Some((0, (0., 0.)))
+        );
+        // A mark just reaching it: up a little.
+        assert_eq!(
+            clear_shift(&[label], &[at(48., 18., 60., 40.)], 1., -1.),
+            Some((3, (0., -3.)))
+        );
+        // A mark at its edge: a little towards the page's edge, on either side.
+        assert_eq!(
+            clear_shift(&[label], &[at(66., 12., 74., 40.)], 1., -1.),
+            Some((6, (-6., 0.)))
+        );
+        assert_eq!(
+            clear_shift(&[label], &[at(26., 12., 34., 40.)], 1., 1.),
+            Some((6, (6., 0.)))
+        );
+        // A mark in its middle: no room at this size, so a smaller one is tried.
+        assert_eq!(
+            clear_shift(&[label], &[at(48., 12., 60., 40.)], 1., -1.),
+            None
+        );
+        // The same mark in a gap between two letters touches neither.
+        assert_eq!(
+            clear_shift(
+                &[at(30., 8., 45., 20.), at(62., 8., 70., 20.)],
+                &[at(48., 12., 60., 40.)],
+                1.,
+                -1.
+            ),
+            Some((0, (0., 0.)))
+        );
+    }
+
+    /// Every page's labels: prints the ones moved.
+    #[test]
+    #[ignore = "draws the whole Quran; slow"]
+    fn labels_on_every_page() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../public-qul");
+        let mut resources = Resources::open(root).unwrap();
+        for contextual in [true, false] {
+            for arabic in [true, false] {
+                let mut renderer = Renderer::new(&mut resources).unwrap();
+                renderer.contextual = contextual;
+                println!("contextual {contextual} arabic {arabic}");
+                for page in 1..=604 {
+                    let view = View {
+                        page,
+                        area: Rect {
+                            x: 0.,
+                            y: 0.,
+                            w: 649.,
+                            h: 1000.,
+                        },
+                        palette: crate::page_animation::palette(1),
+                        selection: None,
+                        recitation: None,
+                        opening: None,
+                        arabic,
+                        recite: None,
+                    };
+                    print!("p{page} ");
+                    renderer.raster_book(&mut resources, view, 96.).unwrap();
+                }
+                println!();
+            }
+        }
+    }
 }

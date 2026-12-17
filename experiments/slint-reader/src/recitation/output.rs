@@ -35,6 +35,8 @@ pub struct Queue {
     gain: f32,
     /// Bumped on every flush, so a waiting producer can tell.
     pub generation: u64,
+    /// The playback session that may queue and flush: the one started last.
+    pub owner: u64,
     /// Frames the device had to fill with silence while playing because
     /// nothing was queued: audible gaps. For verification.
     pub starved: u64,
@@ -62,6 +64,7 @@ impl Shared {
                 fade: 1.,
                 gain: 1.,
                 generation: 0,
+                owner: 0,
                 starved: 0,
                 tap: None,
             }),
@@ -71,6 +74,11 @@ impl Shared {
     }
     pub fn lock(&self) -> std::sync::MutexGuard<'_, Queue> {
         self.queue.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// The queue, for `owner` only: None once another session has taken over,
+    /// checked under the same lock as the use that follows.
+    pub fn lock_for(&self, owner: u64) -> Option<std::sync::MutexGuard<'_, Queue>> {
+        Some(self.lock()).filter(|queue| queue.owner == owner)
     }
 }
 
@@ -268,5 +276,17 @@ mod tests {
         q.flush();
         assert_eq!(q.pending(), 0);
         assert_eq!(q.audible(), None);
+    }
+
+    #[test]
+    fn an_earlier_session_cannot_touch_the_queue() {
+        let shared = Shared::new();
+        shared.lock().owner = 1;
+        assert!(shared.lock_for(1).is_some());
+        shared.lock().owner = 2;
+        assert!(shared.lock_for(1).is_none());
+        // And the failed attempt did not keep the lock.
+        shared.lock_for(2).unwrap().push(&[0.5; 20], 0., 1.);
+        assert_eq!(shared.lock().pending(), 10);
     }
 }

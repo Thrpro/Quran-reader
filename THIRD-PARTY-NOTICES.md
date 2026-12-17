@@ -34,10 +34,10 @@ the application. Audio recordings are not bundled in the base installer.
 - Floating UI: MIT License (menu positioning and keyboard focus).
 - Tabbable (used by Floating UI focus management): MIT License.
 
-## Native reader preview (`experiments/slint-reader`)
+## Native reader (`experiments/slint-reader`)
 
 - Slint: used under the Slint Royalty-free Desktop, Mobile, and Web Applications
-  License, with attribution in the app's About screen.
+  License, with the Slint attribution badge on the project's GitHub page.
   <https://slint.dev/agreements/slint-royalty-free-license.pdf>
 - Skia: BSD-style license.
 - ONNX Runtime (Microsoft): MIT license. Linked into the app for Recite (beta),
