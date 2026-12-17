@@ -35,9 +35,33 @@ global UiColors {
  out property <color> accent-ink: polarity-change ? (accent-level >= 118 ? #000000 : #ffffff) : pick(theme, #06120b, #ffffff, #ffffff, #020b07, #021514).mix(pick(old-theme, #06120b, #ffffff, #ffffff, #020b07, #021514), phase);
  out property <color> selected: pick(theme, #344c3e, #e8f0e5, #eadfbb, #14261c, #173352).mix(pick(old-theme, #344c3e, #e8f0e5, #eadfbb, #14261c, #173352), phase);
 }
+// The short explanation shown when the pointer rests on a control. The window
+// draws it (one at a time, at the very end of this file), and main.rs clears it
+// on any press, key or scroll, so it can never outlive its control.
+export global Hints {
+ in-out property <string> text; in-out property <bool> open: false;
+ in-out property <length> x; in-out property <length> y; in-out property <length> w; in-out property <length> h;
+ public function offer(text: string, x: length, y: length, w: length, h: length) {
+  root.open = false; root.text = text; root.x = x; root.y = y; root.w = w; root.h = h;
+ }
+ public function leave(x: length, y: length) { if root.x == x && root.y == y { root.clear(); } }
+ public function clear() { root.open = false; root.text = ""; }
+}
+// Fills a control and offers its hint while `over`.
+component HintArea inherits Rectangle {
+ in property <string> text; in property <bool> over;
+ changed over => { if root.over && root.text != "" { Hints.offer(root.text, root.absolute-position.x, root.absolute-position.y, root.width, root.height); } else { Hints.leave(root.absolute-position.x, root.absolute-position.y); } }
+}
+// For a text that has no button of its own, usually one that may be cut short.
+component TextHint inherits TouchArea {
+ in property <string> text;
+ HintArea { text: root.text; over: root.has-hover; }
+}
 component Action inherits Rectangle {
  in property <string> text;
  in property <string> hint: text;
+ // Off in a drop-down list, which is a window of its own.
+ in property <bool> hinted: true;
  in property <bool> enabled: true;
  in property <bool> primary: false;
  in property <bool> selected: false;
@@ -84,9 +108,24 @@ component Action inherits Rectangle {
  if root.symbol == 15 : Path { x: (parent.width - 14px) / 2; y: (parent.height - 11px) / 2; width: 14px; height: 11px; commands: "M 0.5 6 L 5 10.5 L 13.5 0.5"; stroke: UiColors.accent; stroke-width: 1.8px; fill: transparent; }
  if root.symbol == 16 : Path { x: (parent.width - 16px) / 2; y: (parent.height - 16px) / 2; width: 16px; height: 16px; commands: "M 8 0.75 A 7.25 7.25 0 1 1 7.99 0.75 Z M 8 7 L 8 12 M 8 4 L 8 4.6"; stroke: UiColors.muted; stroke-width: 1.4px; fill: transparent; }
  if root.symbol == 13 : Path { x: (parent.width - 12px) / 2; y: (parent.height - 6px) / 2; width: 12px; height: 6px; commands: "M 0 0 L 6 6 L 12 0"; stroke: UiColors.ink; stroke-width: 1.5px; fill: transparent; }
- Tooltip { Text { text: root.hint; color: UiColors.ink; max-width: 320px; wrap: word-wrap; } }
+ HintArea { text: !root.hinted || (root.symbol == 0 && root.hint == root.text && (root.leading-icon == 0 || root.width >= 64px) && button-label.preferred-width <= button-label.width + 1px) ? "" : root.hint; over: touch.has-hover; }
  keys := FocusScope { enabled: root.enabled; key-pressed(event) => { if event.text == Key.Return || event.text == " " { root.clicked(); return accept; } return reject; } }
  touch := TouchArea { enabled: root.enabled; clicked => { keys.focus(); root.clicked(); } }
+}
+// A full-screen button in the page's margin: an icon over its name, or the icon
+// alone where the margin is narrow.
+component RailButton inherits Rectangle {
+ in property <string> text; in property <string> hint; in property <string> icon; in property <bool> wide; in property <bool> selected;
+ callback clicked();
+ height: root.wide ? 50px : 40px; border-radius: 9px; border-width: keys.has-focus && UiColors.keyboard-focus ? 1px : 0px; border-color: UiColors.accent;
+ background: root.selected ? UiColors.selected : touch.has-hover ? UiColors.field : transparent;
+ accessible-role: button; accessible-label: text; accessible-description: hint; accessible-action-default => { root.clicked(); }
+ forward-focus: keys;
+ Path { x: (parent.width - 20px) / 2; y: root.wide ? 7px : 10px; width: 20px; height: 20px; commands: root.icon; stroke: root.selected ? UiColors.accent : UiColors.ink; stroke-width: 1.6px; fill: transparent; }
+ if root.wide : Text { x: 2px; y: 30px; width: parent.width - 4px; height: 16px; text: root.text; color: UiColors.ink; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+ HintArea { text: root.wide && root.hint == root.text ? "" : root.hint; over: touch.has-hover; }
+ keys := FocusScope { key-pressed(e) => { if e.text == Key.Return || e.text == " " { root.clicked(); return accept; } return reject; } }
+ touch := TouchArea { clicked => { root.clicked(); } }
 }
 component HeaderAction inherits Action {
  subtle: true; quiet: true; min-height: 24px; max-height: 24px; preferred-height: 24px;
@@ -123,7 +162,7 @@ component CaptionButton inherits Rectangle {
  if kind == 1 : Path { x: 17px; y: 9px; width: 10px; height: 10px; commands: root.maximized ? "M 0 2 L 8 2 L 8 10 L 0 10 Z M 2 2 L 2 0 L 10 0 L 10 8 L 8 8" : "M 0 0 L 10 0 L 10 10 L 0 10 Z"; stroke: root.glyph; stroke-width: 1px; fill: transparent; }
  if kind == 2 : Path { x: 17px; y: 9px; width: 10px; height: 10px; commands: "M 0 0 L 10 10 M 10 0 L 0 10"; stroke: root.glyph; stroke-width: 1px; }
  if keys.has-focus : Rectangle { x: 3px; y: 3px; width: parent.width - 6px; height: parent.height - 6px; border-width: 1px; border-color: UiColors.muted; background: transparent; }
- Tooltip { Text { text: root.label; color: UiColors.ink; } }
+ HintArea { text: root.label; over: touch.has-hover; }
  keys := FocusScope { key-pressed(e) => { if e.text == Key.Return || e.text == " " { root.clicked(); return accept; } return reject; } }
  touch := TouchArea { clicked => { root.clicked(); } }
 }
@@ -163,7 +202,8 @@ component SearchResult inherits Rectangle {
   if root.current : Text { layout-order: root.rtl ? 0 : 2; text: root.rtl ? "السورة الحالية" : "Current surah"; color: UiColors.accent; font-size: 12px; font-weight: 600; vertical-alignment: center; }
   if root.entry.secondary != "" : Text { layout-order: root.rtl ? 0 : 2; text: root.entry.secondary; color: UiColors.muted; font-size: 14px; width: min(220px, root.width * 0.35); horizontal-alignment: root.rtl ? left : right; vertical-alignment: center; overflow: elide; }
  }
- if root.entry.detail != "" : Text { x: 12px; y: root.entry.badge != "" ? 39px : 44px; width: parent.width - 24px; height: root.entry.badge != "" ? 20px : 42px; text: root.entry.detail; color: UiColors.muted; font-size: root.entry.badge != "" ? 12px : 13px; horizontal-alignment: root.rtl ? right : left; wrap: word-wrap; overflow: elide; }
+ // Beside the number circle (34px wide, 14px gap), under the title, not under the circle.
+ if root.entry.detail != "" : Text { x: root.entry.badge != "" && !root.rtl ? 60px : 12px; y: root.entry.badge != "" ? 39px : 44px; width: parent.width - 24px - (root.entry.badge != "" ? 48px : 0px); height: root.entry.badge != "" ? 20px : 42px; text: root.entry.detail; color: UiColors.muted; font-size: root.entry.badge != "" ? 12px : 13px; horizontal-alignment: root.rtl ? right : left; wrap: word-wrap; overflow: elide; }
  keys := FocusScope { enabled: root.enabled; key-pressed(e) => { if e.text == Key.Return || e.text == " " { root.clicked(); return accept; } return reject; } }
  touch := TouchArea { enabled: root.enabled; clicked => { keys.focus(); root.clicked(); } }
 }
@@ -184,7 +224,7 @@ component ToggleRow inherits Rectangle {
   border-radius: 5px; border-width: 1px; border-color: keys.has-focus && UiColors.keyboard-focus ? UiColors.accent : UiColors.edge; background: root.checked ? UiColors.accent : UiColors.field;
   if root.checked : Path { x: 4px; y: 5px; width: 12px; height: 10px; commands: "M 0 5 L 4 9 L 12 0"; stroke: UiColors.accent-ink; stroke-width: 1.8px; fill: transparent; }
  }
- Tooltip { Text { text: root.hint; color: UiColors.ink; max-width: 320px; wrap: word-wrap; } }
+ HintArea { text: root.hint == root.text ? "" : root.hint; over: touch.has-hover; }
  keys := FocusScope { key-pressed(event) => { if event.text == " " || event.text == Key.Return { root.checked = !root.checked; root.toggled(); return accept; } return reject; } }
  touch := TouchArea { clicked => { keys.focus(); root.checked = !root.checked; root.toggled(); } }
 }
@@ -216,9 +256,9 @@ component ChoiceField inherits Rectangle {
  forward-focus: keys;
  Text { x: root.rtl ? 32px : 12px; width: parent.width - 44px; height: parent.height; text: root.current-index >= 0 && root.current-index < root.model.length ? root.model[root.current-index] : root.placeholder; color: root.current-index >= 0 ? UiColors.ink : UiColors.muted; font-size: 13px; horizontal-alignment: root.rtl ? right : left; vertical-alignment: center; overflow: elide; }
  Path { x: root.rtl ? 12px : parent.width - 23px; y: (parent.height - 6px) / 2; width: 10px; height: 6px; commands: "M 0 0 L 5 5 L 10 0"; stroke: UiColors.muted; stroke-width: 1.5px; fill: transparent; }
- Tooltip { Text { text: root.label; color: UiColors.ink; max-width: 320px; wrap: word-wrap; } }
+ HintArea { text: root.label; over: touch.has-hover; }
  keys := FocusScope { enabled: root.enabled; key-pressed(event) => { if event.text == Key.Return || event.text == " " || event.text == Key.DownArrow { root.open-choices(); return accept; } if root.numbered && event.text.character-count == 1 && event.text.is-float() { root.open-choices(); root.type-digit(event.text); return accept; } return reject; } }
- TouchArea { enabled: root.enabled; clicked => { keys.focus(); root.open-choices(); } }
+ touch := TouchArea { enabled: root.enabled; clicked => { keys.focus(); root.open-choices(); } }
  popup := PopupWindow {
   x: 0px; y: root.height + 4px; width: root.width; height: min(248px, root.model.length * 36px + 12px); close-policy: close-on-click-outside; forward-focus: popup-keys;
   popup-keys := FocusScope {
@@ -235,7 +275,7 @@ component ChoiceField inherits Rectangle {
      // Keep a typed or arrowed-to entry in view.
      private property <int> watch: root.highlighted-index;
      changed watch => { self.content-y = -max(0px, min(root.highlighted-index * 36px - 72px, root.model.length * 36px - self.height)); }
-     VerticalLayout { spacing: 2px; for entry[index] in root.model : Action { height: 34px; text: entry; rtl: root.rtl; centered: false; quiet: true; selected: index == root.highlighted-index; clicked => { root.current-index = index; root.selected(index); popup.close(); } } }
+     VerticalLayout { spacing: 2px; for entry[index] in root.model : Action { hinted: false; height: 34px; text: entry; rtl: root.rtl; centered: false; quiet: true; selected: index == root.highlighted-index; clicked => { root.current-index = index; root.selected(index); popup.close(); } } }
     }
    }
   }
@@ -243,16 +283,16 @@ component ChoiceField inherits Rectangle {
 }
 component SkipButton inherits Rectangle {
  in property <bool> forward; in property <bool> rtl; in property <bool> enabled: true; callback clicked();
- width: 44px; preferred-height: 38px; min-height: 38px; border-radius: 8px; border-width: 1px; border-color: keys.has-focus && UiColors.keyboard-focus ? UiColors.accent : UiColors.edge; background: touch.has-hover ? UiColors.field : transparent; opacity: enabled ? 1 : 0.45;
+ width: 34px; preferred-height: 34px; min-height: 34px; max-height: 34px; border-radius: 17px; border-width: keys.has-focus && UiColors.keyboard-focus ? 1px : 0px; border-color: UiColors.accent; background: touch.has-hover ? UiColors.field : transparent; opacity: enabled ? 1 : 0.45;
  accessible-role: button; accessible-label: rtl ? (forward ? "تقديم عشر ثوانٍ" : "رجوع عشر ثوانٍ") : (forward ? "Forward 10 seconds" : "Back 10 seconds"); accessible-enabled: enabled;
  accessible-action-default => { if root.enabled { root.clicked(); } }
  forward-focus: keys;
- Path { x: (parent.width - 26px) / 2; y: 4px; width: 26px; height: 27px;
+ Path { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2 - 1px; width: 22px; height: 23px;
   commands: root.forward != root.rtl ? "M 22 8 C 25 12 24 19 20 23 C 15 27 8 26 4 21 C 0 16 1 9 6 5 C 9 3 13 2 18 3 M 14 0 L 18 3 L 14 7" : "M 6 8 C 3 12 4 19 8 23 C 13 27 20 26 24 21 C 28 16 27 9 22 5 C 19 3 15 2 10 3 M 14 0 L 10 3 L 14 7";
-  stroke: UiColors.ink; stroke-width: 1.5px; fill: transparent;
+  stroke: UiColors.ink; stroke-width: 1.4px; fill: transparent;
  }
- Text { x: 0px; y: 12px; width: parent.width; height: 12px; text: "10"; color: UiColors.ink; font-size: 9px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
- Tooltip { Text { text: root.rtl ? (root.forward ? "تقديم عشر ثوانٍ" : "رجوع عشر ثوانٍ") : (root.forward ? "Forward 10 seconds" : "Back 10 seconds"); color: UiColors.ink; max-width: 320px; wrap: word-wrap; } }
+ Text { x: 0px; y: (parent.height - self.height) / 2 + 0.5px; width: parent.width; height: 12px; text: "10"; color: UiColors.ink; font-size: 8.5px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+ HintArea { text: root.rtl ? (root.forward ? "تقديم عشر ثوانٍ" : "رجوع عشر ثوانٍ") : (root.forward ? "Forward 10 seconds" : "Back 10 seconds"); over: touch.has-hover; }
  keys := FocusScope { enabled: root.enabled; key-pressed(event) => { if event.text == Key.Return || event.text == " " { root.clicked(); return accept; } return reject; } }
  touch := TouchArea { enabled: root.enabled; clicked => { keys.focus(); root.clicked(); } }
 }
@@ -270,13 +310,13 @@ component SeekTrack inherits Rectangle {
  Rectangle { x: 5px; y: 9px; width: parent.width - 10px; height: 4px; border-radius: 2px; background: UiColors.edge; }
  Rectangle { x: root.rtl ? 5px + (parent.width - 10px) * root.shown : 5px; y: 9px; width: (parent.width - 10px) * (root.rtl ? 1 - root.shown : root.shown); height: 4px; border-radius: 2px; background: UiColors.accent; }
  Rectangle { x: (parent.width - 10px) * root.shown; y: 6px; width: 10px; height: 10px; border-radius: 5px; background: UiColors.accent; border-width: keys.has-focus ? 1px : 0px; border-color: UiColors.ink; }
- Tooltip { Text { text: root.label; color: UiColors.ink; max-width: 320px; wrap: word-wrap; } }
+ HintArea { text: root.label; over: touch.has-hover; }
  keys := FocusScope { enabled: root.enabled; key-pressed(event) => {
   if event.text == Key.Home { root.seek(0); return accept; } if event.text == Key.End { root.seek(1); return accept; }
   if event.text == Key.LeftArrow { root.seek((root.value + (root.rtl ? 0.01 : -0.01)).clamp(0, 1)); return accept; }
   if event.text == Key.RightArrow { root.seek((root.value + (root.rtl ? -0.01 : 0.01)).clamp(0, 1)); return accept; } return reject;
  } }
- TouchArea { enabled: root.enabled;
+ touch := TouchArea { enabled: root.enabled;
   pointer-event(event) => {
    if event.button == PointerEventButton.left && event.kind == PointerEventKind.down { keys.focus(); root.preview = (self.mouse-x / self.width).clamp(0, 1); root.dragging = true; }
    if event.button == PointerEventButton.left && event.kind == PointerEventKind.up && root.dragging { root.preview = (self.mouse-x / self.width).clamp(0, 1); root.dragging = false; root.seek(root.rtl ? 1 - root.preview : root.preview); }
@@ -284,24 +324,48 @@ component SeekTrack inherits Rectangle {
   moved => { if self.pressed { root.preview = (self.mouse-x / self.width).clamp(0, 1); } }
  }
 }
-component Transport inherits Rectangle {
+// The recitation along the bottom of the window: what is playing, its controls
+// and how far through the surah it is. The pages are laid out above it.
+component PlayerBar inherits Rectangle {
  in property <bool> rtl; in property <bool> paused; in property <bool> terminal; in property <bool> can-seek; in property <bool> loading;
- in property <string> clock; in property <string> status; in property <float> progress;
- callback toggle(); callback end(); callback skip(int); callback seek(float); callback show-ayah();
- preferred-height: 128px;
- VerticalLayout { spacing: 5px;
-  Text { height: 18px; text: root.clock; color: UiColors.muted; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
-  SeekTrack { value: root.progress; rtl: root.rtl; enabled: root.can-seek; label: root.rtl ? "موضع التلاوة في التسجيل" : "Position in the recitation recording"; seek(v) => { root.seek(v); } }
-  HorizontalLayout { height: 34px; spacing: 7px;
+ in property <string> title; in property <string> clock; in property <string> status; in property <float> progress;
+ callback toggle(); callback end(); callback skip(int); callback seek(float); callback show-ayah(); callback settings();
+ private property <bool> stopped: root.paused || root.terminal;
+ private property <string> detail: root.status != "" ? root.status : root.clock == "" ? "" : root.clock + "  ·  " + Math.floor(root.progress.clamp(0, 1) * 100) + "%";
+ private property <length> side: root.width >= 860px ? 190px : root.width >= 640px ? 140px : 0px;
+ background: UiColors.surface;
+ Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: UiColors.edge; }
+ HorizontalLayout { padding-left: 14px; padding-right: 14px; spacing: 12px;
+  if root.side > 0px : Rectangle { layout-order: root.rtl ? 5 : 0; width: root.side; clip: true;
+   Text { y: 9px; width: parent.width; height: 17px; text: root.title; color: UiColors.ink; font-size: 12.5px; font-weight: 600; horizontal-alignment: root.rtl ? right : left; vertical-alignment: center; overflow: elide; }
+   Text { y: 27px; width: parent.width; height: 15px; text: root.detail; color: UiColors.muted; font-size: 11px; horizontal-alignment: root.rtl ? right : left; vertical-alignment: center; overflow: elide; }
+   accessible-role: button; accessible-label: root.title; accessible-description: root.rtl ? "الانتقال إلى الآية التي تُتلى الآن" : "Go to the verse being recited"; accessible-action-default => { root.show-ayah(); }
+   title-touch := TouchArea { mouse-cursor: pointer; clicked => { root.show-ayah(); } }
+   HintArea { text: root.rtl ? "الانتقال إلى الآية التي تُتلى الآن" : "Go to the verse being recited"; over: title-touch.has-hover; }
+  }
+  HorizontalLayout { layout-order: root.rtl ? 4 : 1; spacing: 4px; padding-top: 9px; padding-bottom: 9px;
    SkipButton { layout-order: root.rtl ? 2 : 0; forward: false; rtl: root.rtl; enabled: root.can-seek; clicked => { root.skip(-10); } }
-   Action { layout-order: 1; horizontal-stretch: 1; symbol: root.width < 230px ? (root.paused || root.terminal ? 7 : 6) : 0; text: root.terminal ? (root.rtl ? "تشغيل مجددًا" : "Play again") : root.paused ? (root.rtl ? "متابعة" : "Resume") : (root.rtl ? "إيقاف مؤقت" : "Pause"); selected: !root.paused; enabled: !root.loading; clicked => { root.toggle(); } }
+   Rectangle { layout-order: 1; width: 34px; height: 34px; border-radius: 17px; background: UiColors.accent; opacity: root.loading ? 0.5 : play-touch.has-hover ? 0.88 : 1;
+    border-width: play-keys.has-focus && UiColors.keyboard-focus ? 2px : 0px; border-color: UiColors.ink;
+    private property <string> name: root.terminal ? (root.rtl ? "تشغيل مجددًا" : "Play again") : root.paused ? (root.rtl ? "متابعة التلاوة" : "Resume recitation") : (root.rtl ? "إيقاف مؤقت" : "Pause recitation");
+    accessible-role: button; accessible-label: self.name; accessible-enabled: !root.loading; accessible-action-default => { if !root.loading { root.toggle(); } }
+    forward-focus: play-keys;
+    if root.stopped : Path { x: 13px; y: 11px; width: 10px; height: 12px; commands: "M 0 0 L 10 6 L 0 12 Z"; fill: UiColors.accent-ink; }
+    if !root.stopped : Rectangle { x: 12px; y: 11px; width: 3.5px; height: 12px; border-radius: 1px; background: UiColors.accent-ink; }
+    if !root.stopped : Rectangle { x: 18.5px; y: 11px; width: 3.5px; height: 12px; border-radius: 1px; background: UiColors.accent-ink; }
+    HintArea { text: parent.name; over: play-touch.has-hover; }
+    play-keys := FocusScope { enabled: !root.loading; key-pressed(event) => { if event.text == Key.Return || event.text == " " { root.toggle(); return accept; } return reject; } }
+    play-touch := TouchArea { enabled: !root.loading; clicked => { play-keys.focus(); root.toggle(); } }
+   }
    SkipButton { layout-order: root.rtl ? 0 : 2; forward: true; rtl: root.rtl; enabled: root.can-seek; clicked => { root.skip(10); } }
   }
-  HorizontalLayout { height: 26px; spacing: 8px;
-   QuietLink { layout-order: root.rtl ? 1 : 0; horizontal-stretch: 1; text: root.rtl ? "الآية الحالية" : "Current ayah"; hint: root.rtl ? "الانتقال إلى الآية التي تُتلى الآن" : "Go to the verse currently being recited"; clicked => { root.show-ayah(); } }
-   Action { layout-order: root.rtl ? 0 : 1; width: 64px; text: root.rtl ? "إنهاء" : "End"; hint: root.rtl ? "إنهاء التلاوة وإغلاق المشغّل" : "End recitation and close the player"; clicked => { root.end(); } }
+  VerticalLayout { layout-order: root.rtl ? 3 : 2; horizontal-stretch: 1; alignment: center;
+   SeekTrack { min-width: 60px; value: root.progress; rtl: root.rtl; enabled: root.can-seek; label: root.rtl ? "موضع التلاوة في السورة" : "Position in the surah"; seek(v) => { root.seek(v); } }
   }
-  if root.status != "" : Text { height: 16px; text: root.status; color: UiColors.muted; font-size: 11px; horizontal-alignment: root.rtl ? right : left; overflow: elide; }
+  HorizontalLayout { layout-order: root.rtl ? 1 : 4; spacing: 2px; padding-top: 12px; padding-bottom: 12px;
+   Action { layout-order: root.rtl ? 1 : 0; width: 32px; quiet: true; symbol: 10; text: self.hint; hint: root.rtl ? "إعدادات الاستماع" : "Listening settings"; clicked => { root.settings(); } }
+   Action { layout-order: root.rtl ? 0 : 1; width: 32px; quiet: true; symbol: 12; text: self.hint; hint: root.rtl ? "إنهاء التلاوة وإغلاق المشغّل" : "End recitation and close the player"; clicked => { root.end(); } }
+  }
  }
 }
 // Scroll tracks have their own gutter instead of overlapping fields or text.
@@ -360,8 +424,8 @@ component ReciteMic inherits Rectangle {
  if root.active : Rectangle { width: 13px; height: 13px; border-radius: 3px; background: #ffffff; }
  accessible-role: button; accessible-label: root.active ? (root.arabic ? "إيقاف التسميع" : "Stop reciting") : (root.arabic ? "ابدأ التسميع" : "Start reciting");
  accessible-action-default => { if !root.ready || root.loading { } else if root.active { root.stop(); } else { root.start(); } }
- Tooltip { Text { text: root.active ? (root.arabic ? "إيقاف التسميع" : "Stop reciting") : (root.arabic ? "ابدأ التسميع من هنا" : "Start reciting from here"); color: UiColors.ink; } }
- TouchArea { enabled: !root.loading && root.ready; clicked => { if root.active { root.stop(); } else { root.start(); } } }
+ HintArea { text: root.active ? (root.arabic ? "إيقاف التسميع" : "Stop reciting") : (root.arabic ? "ابدأ التسميع من هنا" : "Start reciting from here"); over: touch.has-hover; }
+ touch := TouchArea { enabled: !root.loading && root.ready; clicked => { if root.active { root.stop(); } else { root.start(); } } }
 }
 component SettingRow inherits HorizontalLayout {
  in property <string> label; in property <bool> rtl;
@@ -371,12 +435,16 @@ component SettingRow inherits HorizontalLayout {
 }
 component ReadingBody inherits Rectangle {
  in property <styled-text> body; in property <float> text-size: 20; in property <bool> rtl;
+ // Arabic text, shown plain with roomier lines in place of the styled body.
+ in property <string> plain; in property <bool> spacious;
+ private property <length> body-height: root.spacious ? plain-text.preferred-height : body-text.preferred-height;
  out property <bool> overflowing: flick.content-height > flick.height + 2px;
  private property <length> maximum: max(0px, flick.content-height - flick.height);
- changed body => { flick.content-y = 0px; } changed text-size => { flick.content-y = 0px; }
+ changed body => { flick.content-y = 0px; } changed plain => { flick.content-y = 0px; } changed text-size => { flick.content-y = 0px; }
  clip: true;
- flick := Flickable { x: 15px; width: root.width - 15px; height: root.height; content-width: self.width; content-height: max(self.height, body-text.preferred-height + 8px); mouse-drag-pan-enabled: false;
-  body-text := StyledText { x: 0px; y: 0px; width: flick.width - 5px; height: self.preferred-height; text: root.body; default-color: UiColors.ink; default-font-size: root.text-size * 1px; horizontal-alignment: root.rtl ? right : left; vertical-alignment: top; }
+ flick := Flickable { x: 15px; width: root.width - 15px; height: root.height; content-width: self.width; content-height: max(self.height, root.body-height + 8px); mouse-drag-pan-enabled: false;
+  plain-text := Text { x: 0px; y: 0px; width: flick.width - 5px; height: root.spacious ? self.preferred-height : 0px; visible: root.spacious; text: root.spacious ? root.plain : ""; color: UiColors.ink; font-size: root.text-size * 1px; line-height-factor: 1.75; wrap: word-wrap; horizontal-alignment: right; vertical-alignment: top; }
+  body-text := StyledText { x: 0px; y: 0px; width: flick.width - 5px; height: root.spacious ? 0px : self.preferred-height; visible: !root.spacious; text: root.body; default-color: UiColors.ink; default-font-size: root.text-size * 1px; horizontal-alignment: root.rtl ? right : left; vertical-alignment: top; }
  }
  if root.overflowing : Rectangle {
   x: 1px; width: 5px; height: parent.height; border-radius: 2px; background: UiColors.edge.with-alpha(0.35);
@@ -417,10 +485,40 @@ component FoldClip inherits Rectangle {
  }
 }
 export component ReaderWindow inherits Window {
- title: "Quran Mushaf Reader · Slint reading prototype";
+ title: "Quran Mushaf Reader";
  // macOS keeps its own traffic-light buttons over a transparent title bar.
  in property <bool> native-titlebar: false;
+ // In full screen on macOS the menu bar drops over the top of the window.
+ private property <length> menu-bar-clearance: root.native-titlebar ? 44px : 0px;
  no-frame: !root.native-titlebar;
+ // macOS: the same choices in the menu bar, so they are there in full screen
+ // too, where moving to the top of the screen brings the menu bar down.
+ if root.native-titlebar : MenuBar {
+  Menu {
+   title: root.arabic ? "بحث" : "Search";
+   MenuItem { title: root.arabic ? "البحث في القرآن…" : "Search the Quran…"; shortcut: @keys(Control + F); enabled: root.onboarding-complete; activated => { root.open-search(); } }
+   MenuItem { title: root.arabic ? "العلامات المحفوظة" : "Bookmarks"; shortcut: @keys(Control + B); enabled: root.onboarding-complete; activated => { root.context-open = false; root.panel = "bookmarks"; } }
+   MenuSeparator { }
+   MenuItem { title: root.arabic ? "الصفحة التالية" : "Next Page"; enabled: root.panel == "" && root.onboarding-complete; activated => { root.navigate(1); } }
+   MenuItem { title: root.arabic ? "الصفحة السابقة" : "Previous Page"; enabled: root.panel == "" && root.onboarding-complete; activated => { root.navigate(-1); } }
+  }
+  Menu {
+   title: root.arabic ? "استماع" : "Listen";
+   MenuItem { title: root.arabic ? "الاستماع والتلاوة…" : "Listening and Recitation…"; shortcut: @keys(Control + L); enabled: root.onboarding-complete; activated => { root.context-open = false; root.panel = "listen"; } }
+   MenuItem { title: root.audio-active && !root.audio-paused && !root.audio-terminal ? (root.arabic ? "إيقاف مؤقت" : "Pause") : (root.arabic ? "تشغيل" : "Play"); enabled: root.audio-active && !root.audio-loading; activated => { root.audio-toggle(); } }
+   MenuItem { title: root.arabic ? "إنهاء التلاوة" : "End Recitation"; enabled: root.audio-active; activated => { root.audio-end(); } }
+   MenuSeparator { }
+   MenuItem { title: root.arabic ? "مدير التنزيلات" : "Download Manager"; shortcut: @keys(Control + D); enabled: root.onboarding-complete; activated => { root.context-open = false; root.panel = "downloads"; } }
+  }
+  Menu {
+   title: root.arabic ? "الخيارات" : "Options";
+   MenuItem { title: root.arabic ? "كل الخيارات…" : "All Options…"; enabled: root.onboarding-complete; activated => { root.context-open = false; root.panel = "settings"; } }
+   MenuItem { title: root.arabic ? "عرض صفحة واحدة" : "One Page at a Time"; checkable: true; checked: root.single-page; activated => { root.single-page = !root.single-page; root.preferences-changed(); } }
+   MenuItem { title: root.fullscreen ? (root.arabic ? "إنهاء ملء الشاشة" : "Exit Full Screen") : (root.arabic ? "ملء الشاشة" : "Enter Full Screen"); shortcut: @keys(Control + Meta + F); activated => { root.fullscreen-requested(); } }
+   // This one moves to the app's own menu, where Mac apps keep their settings.
+   MenuItem { role: preferences; title: root.arabic ? "الخيارات…" : "Options…"; enabled: root.onboarding-complete; activated => { root.context-open = false; root.panel = "settings"; } }
+  }
+ }
  preferred-width: 1180px; preferred-height: 640px; min-width: 740px; min-height: 500px;
  default-font-family: "Segoe UI"; default-font-size: 14px;
  // Original public contract remains compatible with native-pixel QA.
@@ -433,6 +531,8 @@ export component ReaderWindow inherits Window {
  in-out property <string> panel: ""; in-out property <string> page-input: "1"; in-out property <string> search-query: "";
  in-out property <int> render-generation: 0; in-out property <bool> render-busy: false;
  in property <int> rendered-page: 1;
+ // The book on screen is a single page (one page at a time, or a narrow window).
+ in property <bool> book-single: false;
  private property <length> study-space: root.panel == "study" ? min(364px, canvas.width * 0.4) : 0px;
  out property <float> canvas-w: (canvas.width - root.study-space) / 1px; out property <float> canvas-h: canvas.height / 1px;
  // While reciting, the book is drawn above the recitation bar, never under it.
@@ -440,6 +540,8 @@ export component ReaderWindow inherits Window {
  in property <int> page: 1; in property <string> label; in property <image> book-image;
  in property <float> image-x; in property <float> image-y; in property <float> image-w; in property <float> image-h;
  in property <string> render-status; in property <string> study-title; in property <string> study-body; in property <styled-text> study-styled;
+ // Arabic study text: shown plain, which can space its lines (study-plain).
+ in property <bool> study-spacious; in property <string> study-plain;
  // The tafsir sources to choose from, in order: names, their ids, and the chosen one's position.
  in property <[string]> study-source-names; in property <[int]> study-source-ids; in-out property <int> study-source-index;
  // Set when the tafsir books are opened from tafsir, to scroll them into view.
@@ -551,7 +653,7 @@ export component ReaderWindow inherits Window {
  callback context-ayah(float, float); callback study-selected(); callback listen-selected(int); callback bookmark-selected();
  in property <bool> audio-active: false; in property <bool> audio-paused: false; in property <bool> audio-terminal: false; in property <bool> audio-loading: false; in property <bool> audio-can-seek: false;
  in property <string> audio-title; in property <string> audio-clock; in property <string> audio-status; in property <float> audio-progress: 0;
- in-out property <bool> player-expanded: true; in-out property <float> playback-rate: 1; in-out property <float> volume: 80;
+ in-out property <float> playback-rate: 1; in-out property <float> volume: 80;
  in property <[string]> reciters; in-out property <int> reciter-index: 0;
  // 0 to the end of the surah, 1 this ayah, 2 to the end of the page, 3 the whole surah, 4 to the end of the Quran.
  in-out property <int> listen-scope: 0;
@@ -607,19 +709,38 @@ export component ReaderWindow inherits Window {
  in property <string> recite-model-size: "72.5 MB"; in property <string> recite-model-note;
  callback recite-download(); callback recite-download-cancel(); callback recite-remove(); callback recite-enabled-changed();
  private property <bool> recite-ready: root.recite-available && root.recite-enabled && root.recite-installed;
- private property <bool> recite-shown: (root.recite-open || root.recite-active) && root.panel == "";
+ private property <bool> recite-shown: root.recite-active || root.recite-loading || (root.recite-open && root.panel == "");
+ // With a panel open over the page, only the microphone and what it hears stay.
+ private property <bool> recite-small: root.panel != "" || root.context-open;
  // The free stretch of the title bar, between the buttons and the window controls.
  private property <length> header-free-x: root.arabic ? (root.brand-x + root.brand-w) * 1px + 12px : (root.nav-x + root.nav-w) * 1px + 12px;
  private property <length> header-free-w: (root.arabic ? root.nav-x * 1px - 12px : root.width - (root.native-titlebar ? 12px : 144px)) - self.header-free-x;
  // In the toolbar when there is room; otherwise it floats at the bottom.
  private property <bool> recite-in-header: root.recite-bar == 0 && !root.fullscreen && root.header-free-w >= 470px;
- private property <bool> recite-at-side: root.recite-bar == 1;
+ // In full screen it goes beside the page when the margin has room for it.
+ private property <bool> recite-at-side: !root.recite-small && (root.recite-bar == 1 || (root.recite-bar == 0 && root.fullscreen && root.side-room >= 100px));
+ // The margin beside the book, and the full-screen buttons in it.
+ private property <length> side-room: max(0px, (canvas.width - root.book-w * 1px) / 2);
+ private property <bool> rail-wide: root.side-room >= 92px;
+ private property <length> rail-w: root.rail-wide ? min(84px, root.side-room - 8px) : 44px;
+ // At the edge of the screen, away from the page; inside the page-turn arrow,
+ // halfway down, only where the buttons would reach it.
+ pure function side-edge(size: length, bottom: length) -> length { return min(bottom < canvas.height / 2 - 24px ? 6px : 42px, root.side-room - size - 4px); }
+ private property <length> rail-x: root.rail-wide ? root.side-edge(root.rail-w, root.rail-top + 300px) : 4px;
+ private property <length> rail-top: root.menu-bar-clearance + 8px;
+ // Closing Recite while it is still getting ready must not open the microphone.
+ function close-recite() { if root.recite-loading { root.recite-stop(); } root.recite-open = false; root.recite-list-open = false; }
  private property <bool> recite-at-bottom: !root.recite-in-header && !root.recite-at-side;
- changed recite-open => { if root.recite-open { root.recite-refresh-idle(); } }
- private property <length> recite-header: !root.recite-ready ? 0px : root.audio-active && root.player-docked ? 36px : 88px;
+ // The marks on the page belong to Recite: they go when it is closed, and come
+ // back when it is opened again, until a new session starts.
+ callback recite-open-changed();
+ changed recite-open => { root.recite-open-changed(); if root.recite-open { root.recite-refresh-idle(); } else if root.recite-loading { root.recite-stop(); } }
+ private property <length> recite-header: !root.recite-ready ? 0px : 88px;
  // Playback and the microphone never run together: it would hear the reciter.
- changed audio-active => { if root.audio-active && root.recite-active { root.recite-stop(); } }
+ changed audio-active => { if root.audio-active && (root.recite-active || root.recite-loading) { root.recite-stop(); } }
  in-out property <bool> recite-open: false; in property <bool> recite-active: false; in property <bool> recite-loading: false;
+ // Where the reciter is in the surah: "Ayah 5 of 286", and 0 to 1.
+ in property <string> recite-place; in property <float> recite-progress: 0;
  in property <string> recite-title; in property <string> recite-status; in property <bool> recite-lost: false; in property <bool> recite-finished: false;
  in-out property <bool> recite-hide: true; in-out property <bool> recite-list-open: false; in property <float> recite-level: 0;
  in property <[ReciteRow]> recite-rows; in property <int> recite-correct: 0; in property <int> recite-mistakes: 0;
@@ -655,21 +776,50 @@ export component ReaderWindow inherits Window {
  private property <string> panel-kind: root.panel == "" ? root.displayed-panel : root.panel;
  changed panel => { if root.panel != "shortcuts" { root.shortcut-capture = -1; root.shortcut-status = ""; } if root.panel == "" || root.panel == "search" || root.panel == "listen" || root.panel == "settings" || root.panel == "study" { root.panel-return = ""; } if root.panel == "listen" || root.panel == "downloads" { root.downloads-refresh(); } if root.panel == "search" && root.sections-en.juz.length == 0 { root.sections-needed(); } if root.panel != "" { root.displayed-panel = root.panel; } root.hover-left(); if root.panel != "search" && root.onboarding-complete {reader-keys.focus();} if root.study-space == last-study-space { root.render-requested(root.canvas-w, root.canvas-h); } }
  private property <length> last-study-space: 0px;
+ out property <length> player-h: root.audio-active ? 52px : 0px;
+ private property <length> placed-player-h: 0px;
  changed study-space => { root.last-study-space = root.study-space; root.start-book-slide(); }
- private property <bool> player-docked: canvas.width - root.image-w * 1px < 408px || !root.player-expanded || (root.panel != "" && root.panel != "listen");
- in property <image> previous-book;
+ in-out property <image> previous-book; private property <image> no-image;
  in property <image> next-book;
  in property <int> turn-target-page;
  out property <float> side-reveal: side.reveal;
  out property <float> side-x: side.x / 1px;
  out property <float> study-choice-height: 0;
- in-out property <float> turn-blend: 0;
+ // Pages that change while somebody races through the book: the old ones fade
+ // out over the new, and a label says where in the book this is.
+ in-out property <bool> page-fading: false;
+ private property <duration> page-fade-start;
+ private property <float> turn-blend: root.page-fading ? clamp(1 - (animation-tick() - root.page-fade-start) / 120ms, 0, 1) : 0;
+ private property <int> place-ticks: 0;
+ callback start-page-fade();
+ start-page-fade() => { root.page-fade-start = animation-tick(); root.page-fading = true; root.place-ticks = 9; }
+ changed turn-blend => { if root.page-fading && root.turn-blend <= 0 { root.page-fading = false; if !root.turn-running && !root.drag-active { root.previous-book = root.no-image; } } }
+ Timer { interval: 100ms; running: root.place-ticks > 0; triggered => { root.place-ticks -= 1; } }
  in-out property <bool> turn-running: false;
  in-out property <bool> turn-priming: false;
  in-out property <bool> drag-active: false;
  in-out property <bool> drag-canceling: false;
  in-out property <float> drag-progress: 0;
+ // Where the fingers on a trackpad have brought the page. The page follows
+ // them exactly until they would turn it faster than a page can be seen to
+ // turn; then it comes after them at its own speed.
+ in-out property <float> swipe-target: 0;
+ private property <bool> following-swipe: false;
+ private property <duration> followed-at;
+ callback follow-swipe(); follow-swipe => { root.swipe-target = 0; root.followed-at = animation-tick(); root.following-swipe = true; }
+ changed drag-active => { if !root.drag-active { root.following-swipe = false; } }
+ Timer { interval: 8ms; running: root.following-swipe && root.drag-active; triggered => {
+  if root.turn-running && !root.turn-priming { root.drag-progress += (root.swipe-target - root.drag-progress).clamp(max(-1, (root.followed-at - animation-tick()) / 200ms), min(1, (animation-tick() - root.followed-at) / 420ms)); }
+  root.followed-at = animation-tick();
+ } }
+ // How fast the fingers moved as a swipe was let go (pixels per ms); -1 for the mouse.
+ in-out property <float> drag-release-speed: -1;
  callback begin-page-drag(int); callback end-page-drag(bool);
+ // Whether a two-finger swipe turns the page now: not while something over the
+ // page is open, and not during the tour except on its page-turning step.
+ public pure function swipe-allowed() -> bool {
+  return root.panel == "" && !root.study-closing && !root.context-open && !root.book-sliding && (root.onboarding-complete || root.onboarding-step == 1);
+ }
  in-out property <int> turn-token: 0;
  in property <int> turn-direction: 1;
  in property <bool> turn-single: false;
@@ -685,11 +835,24 @@ export component ReaderWindow inherits Window {
  in property <float> paced-turn-progress: -1;
  out property <float> turn-progress: root.turn-running && root.paced-turn-progress >= 0 ? root.paced-turn-progress : root.animated-turn-progress;
  private property <float> animated-turn-progress: root.turn-priming ? 0 : root.drag-active ? root.drag-progress : root.drag-canceling ? 0 : root.turn-running ? 1 : 0;
- animate animated-turn-progress { duration: root.drag-active ? 0ms : root.drag-canceling ? 180ms : root.turn-running ? root.turn-duration : 0ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+ // Quadratic ease-out: it starts at twice the mean speed, not three times as a cubic
+ // one does, so on a large Retina window the first frames move the leaf by
+ // smaller steps (a cubic start read as a low frame rate), and still lifts a
+ // fifth of the way within 40 ms.
+ animate animated-turn-progress { duration: root.drag-active ? 0ms : root.drag-canceling ? 180ms : root.turn-running ? root.turn-duration : 0ms; easing: cubic-bezier(0.5, 1, 0.89, 1); }
  in-out property <bool> window-maximized: false;
  in-out property <int> presented-theme: 0;
  in-out property <float> theme-phase: 1;
- changed presented-theme => { UiColors.old-theme = UiColors.theme; UiColors.theme = root.presented-theme; }
+ // A theme change on the same page: the old page (previous-book) fades out
+ // over the new one while the interface colours move to the new theme.
+ in-out property <bool> theme-fading: false;
+ private property <duration> theme-fade-start;
+ private property <float> theme-fade-linear: root.theme-fading ? clamp(1 - (animation-tick() - root.theme-fade-start) / 320ms, 0, 1) : 0;
+ out property <float> theme-fade: root.theme-fade-linear * root.theme-fade-linear * (3 - 2 * root.theme-fade-linear);
+ callback start-theme-fade();
+ start-theme-fade() => { if UiColors.theme != root.presented-theme { UiColors.old-theme = UiColors.theme; UiColors.theme = root.presented-theme; } root.theme-fade-start = animation-tick(); root.theme-fading = true; UiColors.phase = 0; }
+ changed theme-fade => { UiColors.phase = 1 - root.theme-fade; if root.theme-fade <= 0 { root.theme-fading = false; if !root.turn-running && !root.drag-active { root.previous-book = root.no-image; } } }
+ changed presented-theme => { if UiColors.theme != root.presented-theme { UiColors.old-theme = UiColors.theme; UiColors.theme = root.presented-theme; } }
  changed theme-phase => { UiColors.phase = root.theme-phase; }
  callback window-action(int); callback resize-edge(int);
  private property <float> book-opacity: 1;
@@ -739,16 +902,14 @@ export component ReaderWindow inherits Window {
       Text { x: 23px; y: 0px; width: parent.width - 26px; height: parent.height; text: root.arabic ? "قارئ المصحف" : "Quran Mushaf Reader"; color: UiColors.ink; font-size: 12px; vertical-alignment: center; horizontal-alignment: root.arabic ? right : left; overflow: elide; }
       TouchArea { pointer-event(e) => {if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {root.window-action(3);}} double-clicked => {root.window-action(1);} }
      }
-     navigation := Rectangle { animate x {duration: 160ms; easing: ease-out; enabled: root.motion-enabled && root.onboarding-complete;} x: root.arabic ? parent.width - (root.native-titlebar ? 12px : 136px) - self.width : brand.x + brand.width + 4px; y: 0px; height: parent.height; width: (root.audio-active && root.player-docked ? 376px : 250px) + root.recite-header; background: transparent;
+     navigation := Rectangle { animate x {duration: 160ms; easing: ease-out; enabled: root.motion-enabled && root.onboarding-complete;} x: root.arabic ? parent.width - (root.native-titlebar ? 12px : 136px) - self.width : brand.x + brand.width + 4px; y: 0px; height: parent.height; width: 250px + root.recite-header; background: transparent;
       init => {root.nav-x = self.x / 1px; root.nav-w = self.width / 1px;}
       changed x => {root.nav-x = self.x / 1px;} changed width => {root.nav-w = self.width / 1px;}
       HorizontalLayout { spacing: 2px;
-       if root.recite-ready : HeaderAction { layout-order: root.arabic ? -1 : 6; leading-icon: 11; rtl: root.arabic; width: root.recite-header - 2px; quiet: !root.recite-active; text: root.arabic ? "تسميع" : "Recite"; hint: root.arabic ? "سمّع من الذاكرة ويتابعك المصحف كلمة بكلمة (تجريبي)" : "Recite from memory; the mushaf follows you word by word (beta)"; selected: root.recite-open || root.recite-active; clicked => {root.context-open = false; root.panel = ""; root.recite-open = !root.recite-open || root.recite-active;} }
-       HeaderAction { layout-order: root.arabic ? 4 : 0; leading-icon: 8; rtl: root.arabic; width: 80px; text: root.arabic ? "بحث" : "Search"; selected: root.panel == "search"; clicked => {root.context-open = false; if root.panel == "search" {root.panel = "";} else {root.open-search();}} }
-       HeaderAction { layout-order: root.arabic ? 3 : 1; leading-icon: 9; rtl: root.arabic; width: root.audio-active && root.player-docked ? 124px : 80px; quiet: !(root.audio-active && root.player-docked); text: root.audio-active && root.player-docked ? root.audio-title : root.audio-active ? (root.arabic ? "المشغّل" : "Player") : (root.arabic ? "استماع" : "Listen"); hint: root.audio-active ? (root.arabic ? "التلاوة: " : "Recitation: ") + root.audio-title + (root.arabic ? " · فتح المشغّل" : " · Open player") : (root.arabic ? "إعدادات الاستماع والتلاوة" : "Listening and recitation settings"); selected: root.panel == "listen" || (root.audio-active && root.player-docked); clicked => {root.context-open = false; root.player-expanded = true; root.panel = root.panel == "listen" ? "" : "listen";} }
-       if root.audio-active && root.player-docked : HeaderAction { layout-order: 2; width: 30px; symbol: root.audio-paused || root.audio-terminal ? 7 : 6; text: root.audio-terminal ? (root.arabic ? "تشغيل مجددًا" : "Play again") : root.audio-paused ? (root.arabic ? "متابعة التلاوة" : "Resume recitation") : (root.arabic ? "إيقاف التلاوة مؤقتًا" : "Pause recitation"); enabled: !root.audio-loading; selected: !root.audio-paused && !root.audio-terminal; clicked => {root.audio-toggle();} }
-       if root.audio-active && root.player-docked : HeaderAction { layout-order: root.arabic ? 1 : 3; width: 48px; text: root.arabic ? "إنهاء" : "End"; hint: root.arabic ? "إنهاء التلاوة وإغلاق المشغّل" : "End recitation and close the player"; clicked => {root.audio-end();} }
-       HeaderAction { layout-order: root.arabic ? 0 : 4; leading-icon: 10; rtl: root.arabic; width: 86px; text: root.arabic ? "الخيارات" : "Options"; selected: root.panel == "settings"; clicked => {root.context-open = false; root.panel = root.panel == "settings" ? "" : "settings";} }
+       if root.recite-ready : HeaderAction { layout-order: root.arabic ? -10 : 60; leading-icon: 11; rtl: root.arabic; width: root.recite-header - 2px; quiet: !root.recite-active; text: root.arabic ? "تسميع" : "Recite"; hint: root.arabic ? "سمّع من الذاكرة ويتابعك المصحف كلمة بكلمة (تجريبي)" : "Recite from memory; the mushaf follows you word by word (beta)"; selected: root.recite-open || root.recite-active; clicked => {root.context-open = false; root.panel = ""; root.recite-open = !root.recite-open || root.recite-active;} }
+       HeaderAction { layout-order: root.arabic ? 40 : 0; leading-icon: 8; rtl: root.arabic; width: 80px; text: root.arabic ? "بحث" : "Search"; selected: root.panel == "search"; clicked => {root.context-open = false; if root.panel == "search" {root.panel = "";} else {root.open-search();}} }
+       HeaderAction { layout-order: root.arabic ? 30 : 10; leading-icon: 9; rtl: root.arabic; width: 80px; text: root.arabic ? "استماع" : "Listen"; hint: root.arabic ? "إعدادات الاستماع والتلاوة" : "Listening and recitation settings"; selected: root.panel == "listen"; clicked => {root.context-open = false; root.panel = root.panel == "listen" ? "" : "listen";} }
+       HeaderAction { layout-order: root.arabic ? 0 : 40; leading-icon: 10; rtl: root.arabic; width: 86px; text: root.arabic ? "الخيارات" : "Options"; selected: root.panel == "settings"; clicked => {root.context-open = false; root.panel = root.panel == "settings" ? "" : "settings";} }
       }
      }
      // Recite in the toolbar: the controls fill the empty stretch of the title
@@ -761,13 +922,13 @@ export component ReaderWindow inherits Window {
        ReciteMic { layout-order: root.arabic ? 9 : 0; width: 22px; y: 1px; active: root.recite-active; loading: root.recite-loading; level: root.recite-level * 0.5; ready: root.recite-introduced; arabic: root.arabic; start => { root.recite-start(); } stop => { root.recite-stop(); } }
        Rectangle { layout-order: root.arabic ? 8 : 1; horizontal-stretch: 1; min-width: 60px; clip: true;
         Text { width: parent.width; height: parent.height; text: root.recite-status; color: root.recite-lost ? #d98a12 : UiColors.muted; font-size: 11px; horizontal-alignment: root.arabic ? right : left; vertical-alignment: center; overflow: elide; }
-        Tooltip { Text { text: root.recite-status; color: UiColors.ink; max-width: 320px; wrap: word-wrap; } }
+        TextHint { text: root.recite-status; }
        }
        Action { layout-order: root.arabic ? 4 : 2; width: 50px; height: 22px; y: 1px; quiet: true; enabled: root.recite-active && !root.recite-finished; text: root.arabic ? "تلقين" : "Hint"; hint: root.arabic ? "أظهر الكلمة التالية (H)" : "Show the next word (H)"; clicked => { root.recite-hint(); } }
        Action { layout-order: root.arabic ? 3 : 3; width: 96px; height: 22px; y: 1px; selected: root.recite-hide; subtle: true; quiet: !root.recite-hide; text: root.recite-hide ? (root.arabic ? "الكلمات مخفية" : "Words hidden") : (root.arabic ? "الكلمات ظاهرة" : "Words shown"); hint: root.arabic ? "إخفاء الكلمات حتى تُتلى (للحفظ)، أو إظهار الصفحة كاملة" : "Hide words until you recite them (memorising), or show the whole page"; clicked => { root.recite-hide = !root.recite-hide; root.recite-hide-changed(root.recite-hide); } }
        Action { layout-order: root.arabic ? 2 : 4; width: 56px; height: 22px; y: 1px; selected: root.recite-strict; subtle: true; quiet: !root.recite-strict; text: root.arabic ? "تدقيق" : "Strict"; hint: root.arabic ? "تدقيق أشد: يلتقط تغيّر حرف واحد أكثر، مع احتمال أكبر لتنبيه خاطئ" : "Stricter checking: catches more one-letter changes, with a higher chance of a mistaken flag"; clicked => { root.recite-strict = !root.recite-strict; root.recite-strict-changed(root.recite-strict); } }
        Action { layout-order: root.arabic ? 1 : 5; width: 78px; height: 22px; y: 1px; selected: root.recite-list-open; subtle: true; quiet: !root.recite-list-open; text: (root.arabic ? "مراجعة" : "Review") + (root.recite-mistakes > 0 ? " · " + root.recite-mistakes : ""); hint: root.arabic ? "قائمة الكلمات التي تحتاج مراجعة" : "Words that need another look"; clicked => { root.recite-list-open = !root.recite-list-open; } }
-       Action { layout-order: root.arabic ? 0 : 6; width: 22px; height: 22px; y: 1px; symbol: 12; quiet: true; enabled: !root.recite-active; text: root.arabic ? "إغلاق" : "Close"; hint: root.arabic ? "إغلاق التسميع" : "Close Recite"; clicked => { root.recite-open = false; root.recite-list-open = false; } }
+       Action { layout-order: root.arabic ? 0 : 6; width: 22px; height: 22px; y: 1px; symbol: 12; quiet: true; enabled: !root.recite-active; text: root.arabic ? "إغلاق" : "Close"; hint: root.arabic ? "إغلاق التسميع" : "Close Recite"; clicked => { root.close-recite(); } }
       }
      }
      if !root.native-titlebar : Rectangle { x: parent.width - 132px; y: 0px; height: parent.height; width: 132px; background: transparent;
@@ -783,7 +944,8 @@ export component ReaderWindow inherits Window {
    canvas := Rectangle {
     background: UiColors.canvas; vertical-stretch: 1; clip: true;
     changed width => { root.render-requested(self.width / 1px, self.height / 1px); }
-    changed height => { root.render-requested(self.width / 1px, self.height / 1px); }
+    // The player coming or going glides the book to its new size.
+    changed height => { if root.placed-player-h != root.player-h { root.placed-player-h = root.player-h; root.start-book-slide(); } else { root.render-requested(self.width / 1px, self.height / 1px); } }
     book-layer := Rectangle {
      x: root.slide-dx * 1px; y: root.slide-dy * 1px; width: canvas.width; height: canvas.height;
      transform-origin: {x: 0px, y: 0px}; transform-scale: root.slide-s;
@@ -806,11 +968,20 @@ export component ReaderWindow inherits Window {
       private property <length> spine: (root.image-w / 2 - root.book-x) * 1px;
       private property <length> source-x: root.turn-direction > 0 ? -24px : self.spine;
       private property <length> source-w: root.turn-direction > 0 ? self.spine + 24px : self.width - self.spine + 24px;
-      for sheet in [
-       { side: 7.5, inset: 7, tone: 0.5 },
-       { side: 5, inset: 4.5, tone: 0.32 },
-      ] : EdgeSheet { side: sheet.side; inset: sheet.inset; fill: root.paper.mix(UiColors.canvas, 1 - sheet.tone); line: UiColors.edge.mix(UiColors.muted, 0.72); frame-x: 0px; frame-y: 0px; frame-w: edges.width; frame-h: edges.height; }
-      if !edges.leaf-turning : EdgeSheet { side: 2.5; inset: 2; fill: root.paper.mix(UiColors.canvas, 0.84); line: UiColors.edge.mix(UiColors.muted, 0.72); frame-x: 0px; frame-y: 0px; frame-w: edges.width; frame-h: edges.height; }
+      // One page at a time, the sheets show only on the page's outer side, as
+      // in the printed Mushaf: at the right of a right-hand (odd) page and at
+      // the left of a left-hand (even) page, with the spine on the other side.
+      sheets := Rectangle {
+       private property <bool> one: root.book-single;
+       private property <bool> right-hand: Math.mod(root.rendered-page, 2) == 1;
+       x: self.one && self.right-hand ? edges.width / 2 : -24px; y: -24px;
+       width: self.one ? edges.width / 2 + 24px : edges.width + 48px; height: edges.height + 48px; clip: self.one;
+       for sheet in [
+        { side: 7.5, inset: 7, tone: 0.5 },
+        { side: 5, inset: 4.5, tone: 0.32 },
+       ] : EdgeSheet { side: sheet.side; inset: sheet.inset; fill: root.paper.mix(UiColors.canvas, 1 - sheet.tone); line: UiColors.edge.mix(UiColors.muted, 0.72); frame-x: -sheets.x; frame-y: -sheets.y; frame-w: edges.width; frame-h: edges.height; }
+       if !edges.leaf-turning : EdgeSheet { side: 2.5; inset: 2; fill: root.paper.mix(UiColors.canvas, 0.84); line: UiColors.edge.mix(UiColors.muted, 0.72); frame-x: -sheets.x; frame-y: -sheets.y; frame-w: edges.width; frame-h: edges.height; }
+      }
       // The side the leaf turns towards keeps its sheet.
       if edges.leaf-turning : Rectangle {
        x: root.turn-direction > 0 ? edges.spine : -24px; y: -24px;
@@ -851,6 +1022,10 @@ export component ReaderWindow inherits Window {
         visible: !(root.turn-running && root.previous-book.width > 0 && root.turn-progress <= 0.002);
         animate opacity { duration: 100ms; enabled: root.motion-enabled; }
         accessible-label: root.arabic ? "صفحات المصحف؛ اختر آية أو اضغط بالزر الأيمن لخياراتها" : "Mushaf pages; select a verse or right-click for its actions";
+       }
+       if !root.turn-running && root.theme-fade > 0 && root.previous-book.width > 0 : Image {
+        x: 0px; y: 0px; width: root.image-w * 1px; height: root.image-h * 1px;
+        source: root.previous-book; image-fit: fill; opacity: root.theme-fade;
        }
        if !root.turn-running && root.turn-blend > 0 && root.previous-book.width > 0 : Image {
         x: 0px; y: 0px; width: root.image-w * 1px; height: root.image-h * 1px;
@@ -996,7 +1171,6 @@ export component ReaderWindow inherits Window {
        height: 28px; spacing: 8px;
        if root.panel-return != "" && root.panel != "" : Action { layout-order: root.arabic ? 3 : -1; width: 28px; min-height: 28px; max-height: 28px; quiet: true; symbol: root.arabic ? 4 : 3; text: root.arabic ? "رجوع" : "Back"; clicked => { root.panel = root.panel-return; } }
        Text { layout-order: root.arabic ? 2 : 0; horizontal-stretch: 1; text: root.panel-kind == "search" ? (root.arabic ? "البحث في القرآن" : "Search the Quran") : root.panel-kind == "study" ? (root.arabic ? "تفسير الآية" : "Read Tafsir") : root.panel-kind == "bookmarks" ? (root.arabic ? "العلامات المحفوظة" : "Saved bookmarks") : root.panel-kind == "listen" ? (root.arabic ? "الاستماع" : "Listening") : root.panel-kind == "downloads" ? (root.arabic ? "إدارة التنزيلات" : "Download manager") : root.panel-kind == "shortcuts" ? (root.arabic ? "اختصارات لوحة المفاتيح" : "Keyboard shortcuts") : (root.arabic ? "الخيارات" : "Options"); color: UiColors.ink; font-size: root.panel-kind == "search" ? 18px : 16px; font-weight: 600; horizontal-alignment: root.arabic ? right : left; vertical-alignment: center; }
-       if root.fullscreen && root.audio-active && root.player-docked && (root.panel-kind == "search" || root.panel-kind == "settings") : Action { layout-order: 1; width: 36px; symbol: root.audio-paused || root.audio-terminal ? 7 : 6; quiet: true; enabled: !root.audio-loading; text: root.audio-terminal ? (root.arabic ? "تشغيل مجددًا" : "Play again") : root.audio-paused ? (root.arabic ? "متابعة التلاوة" : "Resume recitation") : (root.arabic ? "إيقاف مؤقت" : "Pause recitation"); clicked => { root.audio-toggle(); } }
        Action { layout-order: root.arabic ? 0 : 2; width: 28px; min-height: 28px; max-height: 28px; quiet: true; symbol: 12; text: root.arabic ? "إغلاق" : "Close"; clicked => { root.dismiss-overlays(); } }
       }
       if root.panel-kind == "search" : VerticalLayout {
@@ -1128,7 +1302,7 @@ export component ReaderWindow inherits Window {
         if root.recite-available : SettingsGroup {
          Text { text: root.arabic ? "اتلُ من حفظك ويتابعك المصحف كلمة بكلمة: تبقى الكلمات مخفية حتى تتلوها، وينبّهك إلى كلمات قد تكون مختلفة أو ساقطة. ميزة تجريبية: قد يخطئ وقد تفوته أخطاء، ولا يغني عن معلّم." : "Recite from memory and the Mushaf follows you word by word: words stay hidden until you recite them, and words that may have been different or skipped are pointed out. This is a beta: it can be wrong and can miss mistakes, and it does not replace a teacher."; color: UiColors.muted; font-size: 12px; wrap: word-wrap; horizontal-alignment: root.arabic ? right : left; }
          ToggleRow { text: root.arabic ? "تفعيل التسميع (تجريبي)" : "Turn on Recite (beta)"; rtl: root.arabic; checked <=> root.recite-enabled;
-          toggled => { if !root.recite-enabled { if root.recite-active { root.recite-stop(); } root.recite-open = false; } root.recite-enabled-changed(); root.preferences-changed(); } }
+          toggled => { if !root.recite-enabled { if root.recite-active || root.recite-loading { root.recite-stop(); } root.recite-open = false; } root.recite-enabled-changed(); root.preferences-changed(); } }
          if root.recite-enabled && !root.recite-installed && !root.recite-downloading : VerticalLayout { spacing: 8px;
           Text { text: root.arabic ? "يحتاج التسميع إلى نموذج التعرّف على التلاوة، وهو تنزيل لمرة واحدة بحجم " + "\u{2066}" + root.recite-model-size + "\u{2069} من إصدارات هذا المشروع على github.com. يستخدم نحو 100 ميغابايت من الذاكرة أثناء التسميع، والاستماع يجري على جهازك فقط." : "Recite needs its recitation model, a one-time download of " + root.recite-model-size + " from this project's releases on github.com. It uses about 100 MB of memory while you recite, and listening happens only on this device."; color: UiColors.ink; font-size: 12px; wrap: word-wrap; horizontal-alignment: root.arabic ? right : left; }
           HorizontalLayout { Action { layout-order: root.arabic ? 1 : 0; width: 230px; height: 32px; primary: true; text: (root.arabic ? "تنزيل النموذج (" : "Download the model (") + "\u{2066}" + root.recite-model-size + "\u{2069})"; clicked => { root.recite-download(); } } Rectangle { layout-order: root.arabic ? 0 : 1; horizontal-stretch: 1; } }
@@ -1243,7 +1417,7 @@ export component ReaderWindow inherits Window {
        ChoiceField { init => { root.study-choice-height = self.height / 1px; } changed height => { root.study-choice-height = self.height / 1px; } rtl: root.arabic; label: root.arabic ? "مصدر التفسير" : "Tafsir source"; model: root.study-source-names; current-index <=> root.study-source-index; selected(i) => { if i >= 0 && i < root.study-source-ids.length { root.study-source = root.study-source-ids[i]; root.study-source-changed(root.study-source); reader-keys.focus(); } else { root.study-source-changed(root.study-source); root.open-tafsir-books(); } } }
        HorizontalLayout { height: 30px; spacing: 8px;
         Action { layout-order: root.arabic ? 2 : 0; width: 32px; symbol: root.arabic ? 4 : 3; text: root.arabic ? "الآية السابقة" : "Previous ayah"; hint: root.arabic ? "الآية السابقة" : "Previous ayah"; clicked => { root.study-step(-1); reader-keys.focus(); } }
-        Text { layout-order: 1; text: root.study-title; color: UiColors.accent; font-size: 13px; font-weight: 600; horizontal-stretch: 1; horizontal-alignment: center; vertical-alignment: center; overflow: elide; Tooltip { Text { text: root.study-title; color: UiColors.ink; max-width: 320px; wrap: word-wrap; } } }
+        Text { layout-order: 1; text: root.study-title; color: UiColors.accent; font-size: 13px; font-weight: 600; horizontal-stretch: 1; horizontal-alignment: center; vertical-alignment: center; overflow: elide; TextHint { text: root.study-title; } }
         Action { layout-order: root.arabic ? 0 : 2; width: 32px; symbol: root.arabic ? 3 : 4; text: root.arabic ? "الآية التالية" : "Next ayah"; hint: root.arabic ? "الآية التالية" : "Next ayah"; clicked => { root.study-step(1); reader-keys.focus(); } }
        }
        HorizontalLayout { height: 24px;
@@ -1257,17 +1431,11 @@ export component ReaderWindow inherits Window {
         Action { layout-order: root.arabic ? 0 : 2; width: 44px; text: "A+"; hint: root.arabic ? "تكبير نص التفسير" : "Larger study text"; enabled: root.study-size < 26; clicked => { root.study-size = min(26, root.study-size + 1); root.preferences-changed(); } }
        }
        Rectangle { height: 1px; background: UiColors.edge; }
-       body := ReadingBody { body: root.study-styled; text-size: root.study-size; rtl: root.arabic; vertical-stretch: 1; }
+       body := ReadingBody { body: root.study-styled; plain: root.study-plain; spacious: root.study-spacious; text-size: root.study-size; rtl: root.arabic || root.study-spacious; vertical-stretch: 1; }
        HorizontalLayout { height: 22px; spacing: 8px;
         Text { layout-order: root.arabic ? 1 : 0; horizontal-stretch: 1; vertical-alignment: center; text: root.study-source >= 3 ? (root.arabic ? "المصدر: Quran.com" : "Source: Quran.com") : root.arabic ? "المصدر: المكتبة القرآنية الشاملة" : "Source: Quranic Universal Library"; color: UiColors.muted; font-size: 10px; horizontal-alignment: root.arabic ? right : left; }
         if root.tafsir-rows.length > 0 : QuietLink { layout-order: root.arabic ? 0 : 1; width: 96px; height: 22px; subtle: true; text: root.arabic ? "تفاسير أخرى" : "More tafsirs"; hint: root.arabic ? "تنزيل كتب تفسير أخرى" : "Download more tafsir books"; clicked => { root.open-tafsir-books(); } }
        }
-       if root.audio-active : Rectangle { height: 1px; background: UiColors.edge; }
-       if root.audio-active : HorizontalLayout { height: 24px;
-        Text { text: root.audio-title; color: UiColors.muted; font-size: 11px; horizontal-stretch: 1; vertical-alignment: center; horizontal-alignment: root.arabic ? right : left; overflow: elide; }
-        Action { width: 34px; quiet: true; symbol: 5; text: root.arabic ? "إعدادات الاستماع" : "Listening settings"; hint: root.arabic ? "إعدادات الاستماع" : "Listening settings"; clicked => { root.panel = "listen"; } }
-       }
-       if root.audio-active : Transport { height: 124px; rtl: root.arabic; paused: root.audio-paused; terminal: root.audio-terminal; can-seek: root.audio-can-seek; loading: root.audio-loading; clock: root.audio-clock; status: root.audio-status; progress: root.audio-progress; toggle => { root.audio-toggle(); } end => { root.audio-end(); } skip(s) => { root.audio-skip(s); } seek(v) => { root.audio-seek(v); } show-ayah => { root.show-recited-ayah(); } }
 
       }
       if root.panel-kind == "bookmarks" : ScrollView { horizontal-scrollbar-policy: always-off; vertical-scrollbar-policy: as-needed;
@@ -1330,25 +1498,10 @@ export component ReaderWindow inherits Window {
          Rectangle { preferred-height: 0px; vertical-stretch: 1; background: transparent; }
         }
        }
-       if root.audio-active : Rectangle { height: 1px; background: UiColors.edge; }
-       if root.audio-active : Transport { rtl: root.arabic; paused: root.audio-paused; terminal: root.audio-terminal; can-seek: root.audio-can-seek; loading: root.audio-loading; clock: root.audio-clock; status: root.audio-status; progress: root.audio-progress; toggle => { root.audio-toggle(); } end => { root.audio-end(); } skip(s) => { root.audio-skip(s); } seek(v) => { root.audio-seek(v); } show-ayah => { root.show-recited-ayah(); } }
       }
      }
     }    // Open panels dock playback into the toolbar, never over study text.
     Timer { interval: 6s; running: root.audio-finished && root.panel != "listen" && root.panel != "study"; triggered => { root.audio-end(); } }
-    if root.audio-active && root.player-expanded && !root.player-docked && root.panel == "" : Rectangle {
-     width: min(264px, max(188px, (canvas.width - root.image-w * 1px) / 2 - 16px)); height: root.audio-status == "" ? 186px : 202px;
-     x: root.arabic ? canvas.width - self.width - 10px : 10px; y: canvas.height - self.height - 10px;
-     border-radius: 12px; border-width: 1px; border-color: UiColors.edge; background: UiColors.surface;
-     VerticalLayout { padding: 11px; spacing: 7px;
-      HorizontalLayout { height: 26px; spacing: 6px;
-       Text { min-width: 0px; text: root.audio-title; color: UiColors.ink; font-size: 13px; font-weight: 600; horizontal-stretch: 1; horizontal-alignment: root.arabic ? right : left; vertical-alignment: center; overflow: elide; Tooltip { Text { text: root.audio-title; color: UiColors.ink; max-width: 320px; wrap: word-wrap; } } }
-       Action { width: 34px; symbol: 5; text: root.arabic ? "إعدادات الاستماع" : "Listening settings"; hint: root.arabic ? "إعدادات الاستماع" : "Listening settings"; clicked => { root.panel = "listen"; } }
-       Action { width: 28px; symbol: 2; text: root.arabic ? "تصغير المشغّل" : "Minimize player"; hint: root.arabic ? "تصغير المشغّل إلى شريط العنوان" : "Minimize player to the title bar"; clicked => { root.player-expanded = false; } }
-      }
-      Transport { rtl: root.arabic; paused: root.audio-paused; terminal: root.audio-terminal; can-seek: root.audio-can-seek; loading: root.audio-loading; clock: root.audio-clock; status: root.audio-status; progress: root.audio-progress; toggle => { root.audio-toggle(); } end => { root.audio-end(); } skip(s) => { root.audio-skip(s); } seek(v) => { root.audio-seek(v); } show-ayah => { root.show-recited-ayah(); } }
-     }
-    }
     // Polls the recitation session's results; the session also wakes it.
     Timer { interval: 120ms; running: root.recite-active || root.recite-loading; triggered => { root.recite-poll(); } }
     if (root.recite-open || root.recite-active) && root.panel == "" && root.recite-list-open : Rectangle {
@@ -1360,7 +1513,7 @@ export component ReaderWindow inherits Window {
      VerticalLayout { padding: 10px; spacing: 6px;
       HorizontalLayout { height: 24px; spacing: 6px;
        Text { text: root.recite-rows.length == 0 ? (root.arabic ? "لم يُرصد شيء حتى الآن" : "Nothing detected so far") : (root.arabic ? "مواضع للمراجعة · اضغط لعرضها" : "To review · click one to see it"); color: UiColors.muted; font-size: 12px; font-weight: 600; horizontal-stretch: 1; horizontal-alignment: root.arabic ? right : left; vertical-alignment: center; }
-       if !root.recite-active : Action { width: 112px; subtle: true; text: root.arabic ? "حفظ الجلسة" : "Save session"; hint: root.arabic ? "احفظ صوت هذه الجلسة ونتائجها على هذا الجهاز، في المستندات، مجلد Quran Recite. لا يُرسل شيء" : "Save this session's audio and results on this device, in Documents, Quran Recite. Nothing is sent"; clicked => { root.recite-save(); } }
+       if !root.recite-active : Action { width: 112px; subtle: true; text: root.arabic ? "حفظ الجلسة" : "Save session"; hint: root.arabic ? "احفظ صوت هذه الجلسة (أول 30 دقيقة على الأكثر) ونتائجها على هذا الجهاز، في المستندات، مجلد Quran Recite. لا يُرسل شيء" : "Save this session's audio (up to its first 30 minutes) and results on this device, in Documents, Quran Recite. Nothing is sent"; clicked => { root.recite-save(); } }
        Action { width: 26px; symbol: 13; text: root.arabic ? "إخفاء القائمة" : "Hide list"; hint: root.arabic ? "إخفاء القائمة" : "Hide list"; quiet: true; clicked => { root.recite-list-open = false; } }
       }
       ScrollView {
@@ -1401,8 +1554,8 @@ export component ReaderWindow inherits Window {
     // The Recite bar floats over the page's lower margin, so the page keeps its
     // full size; Options can move it to a strip at the side instead.
     if root.recite-shown && root.recite-at-bottom : Rectangle {
-     width: min(640px, canvas.width - 20px); height: 48px;
-     x: (canvas.width - self.width) / 2; y: canvas.height - self.height - 8px;
+     width: root.recite-small ? 230px : min(640px, canvas.width - 20px); height: 48px;
+     x: !root.recite-small ? (canvas.width - self.width) / 2 : root.arabic ? 10px : canvas.width - self.width - 10px; y: canvas.height - self.height - 8px;
      border-radius: 24px; border-width: 1px; border-color: root.recite-lost ? #ef9a1a : UiColors.edge; background: UiColors.surface.with-alpha(0.97);
      drop-shadow-blur: 14px; drop-shadow-color: #00000030; drop-shadow-offset-y: 3px;
      TouchArea { }
@@ -1414,20 +1567,21 @@ export component ReaderWindow inherits Window {
         Text { text: root.recite-title; color: UiColors.ink; font-size: 12px; font-weight: 600; horizontal-alignment: root.arabic ? right : left; overflow: elide; }
         Text { text: root.recite-status; color: root.recite-lost ? #d98a12 : UiColors.muted; font-size: 11px; horizontal-alignment: root.arabic ? right : left; overflow: elide; }
        }
-       Tooltip { Text { text: root.recite-status; color: UiColors.ink; max-width: 320px; wrap: word-wrap; } }
+       TextHint { text: root.recite-status; }
       }
-      Action { layout-order: root.arabic ? 4 : 2; width: 60px; enabled: root.recite-active && !root.recite-finished; text: root.arabic ? "تلقين" : "Hint"; hint: root.arabic ? "أظهر الكلمة التالية (H)" : "Show the next word (H)"; clicked => { root.recite-hint(); } }
-      Action { layout-order: root.arabic ? 3 : 3; width: 100px; selected: root.recite-hide; subtle: true; text: root.recite-hide ? (root.arabic ? "الكلمات مخفية" : "Words hidden") : (root.arabic ? "الكلمات ظاهرة" : "Words shown"); hint: root.arabic ? "إخفاء الكلمات حتى تُتلى (للحفظ)، أو إظهار الصفحة كاملة" : "Hide words until you recite them (memorising), or show the whole page"; clicked => { root.recite-hide = !root.recite-hide; root.recite-hide-changed(root.recite-hide); } }
-      Action { layout-order: root.arabic ? 2 : 4; width: 64px; selected: root.recite-strict; subtle: true; text: root.arabic ? "تدقيق" : "Strict"; hint: root.arabic ? "تدقيق أشد: يلتقط تغيّر حرف واحد أكثر، مع احتمال أكبر لتنبيه خاطئ" : "Stricter checking: catches more one-letter changes, with a higher chance of a mistaken flag"; clicked => { root.recite-strict = !root.recite-strict; root.recite-strict-changed(root.recite-strict); } }
-      Action { layout-order: root.arabic ? 2 : 4; width: 88px; selected: root.recite-list-open; subtle: true; text: (root.arabic ? "مراجعة " : "Review ") + (root.recite-mistakes > 0 ? "· " + root.recite-mistakes : ""); hint: root.arabic ? "قائمة الكلمات التي تحتاج مراجعة" : "Words that need another look"; clicked => { root.recite-list-open = !root.recite-list-open; } }
-      Action { layout-order: root.arabic ? 1 : 5; width: 28px; symbol: 12; quiet: true; enabled: !root.recite-active; text: root.arabic ? "إغلاق" : "Close"; hint: root.arabic ? "إغلاق شريط التسميع" : "Close the recitation bar"; clicked => { root.recite-open = false; root.recite-list-open = false; } }
+      if !root.recite-small : Action { layout-order: root.arabic ? 4 : 2; width: 60px; enabled: root.recite-active && !root.recite-finished; text: root.arabic ? "تلقين" : "Hint"; hint: root.arabic ? "أظهر الكلمة التالية (H)" : "Show the next word (H)"; clicked => { root.recite-hint(); } }
+      if !root.recite-small : Action { layout-order: root.arabic ? 3 : 3; width: 100px; selected: root.recite-hide; subtle: true; text: root.recite-hide ? (root.arabic ? "الكلمات مخفية" : "Words hidden") : (root.arabic ? "الكلمات ظاهرة" : "Words shown"); hint: root.arabic ? "إخفاء الكلمات حتى تُتلى (للحفظ)، أو إظهار الصفحة كاملة" : "Hide words until you recite them (memorising), or show the whole page"; clicked => { root.recite-hide = !root.recite-hide; root.recite-hide-changed(root.recite-hide); } }
+      if !root.recite-small : Action { layout-order: root.arabic ? 2 : 4; width: 64px; selected: root.recite-strict; subtle: true; text: root.arabic ? "تدقيق" : "Strict"; hint: root.arabic ? "تدقيق أشد: يلتقط تغيّر حرف واحد أكثر، مع احتمال أكبر لتنبيه خاطئ" : "Stricter checking: catches more one-letter changes, with a higher chance of a mistaken flag"; clicked => { root.recite-strict = !root.recite-strict; root.recite-strict-changed(root.recite-strict); } }
+      if !root.recite-small : Action { layout-order: root.arabic ? 2 : 4; width: 88px; selected: root.recite-list-open; subtle: true; text: (root.arabic ? "مراجعة " : "Review ") + (root.recite-mistakes > 0 ? "· " + root.recite-mistakes : ""); hint: root.arabic ? "قائمة الكلمات التي تحتاج مراجعة" : "Words that need another look"; clicked => { root.recite-list-open = !root.recite-list-open; } }
+      if !root.recite-small : Action { layout-order: root.arabic ? 1 : 5; width: 28px; symbol: 12; quiet: true; enabled: !root.recite-active; text: root.arabic ? "إغلاق" : "Close"; hint: root.arabic ? "إغلاق شريط التسميع" : "Close the recitation bar"; clicked => { root.close-recite(); } }
      }
     }
     // The side strip: the same controls in a narrow column at the outer edge.
     if root.recite-shown && root.recite-at-side : Rectangle {
      width: 92px; height: side-column.preferred-height;
      // Inside the page-turn arrows, which take the outer 40px.
-     x: root.arabic ? 48px : canvas.width - self.width - 48px; y: max(8px, (canvas.height - self.height) / 2);
+     private property <length> edge: root.fullscreen && root.side-room >= 100px ? root.side-edge(self.width, root.rail-top + self.height) : 48px;
+     x: root.arabic ? self.edge : canvas.width - self.width - self.edge; y: root.fullscreen ? root.rail-top : max(8px, (canvas.height - self.height) / 2);
      border-radius: 16px; border-width: 1px; border-color: root.recite-lost ? #ef9a1a : UiColors.edge; background: UiColors.surface.with-alpha(0.97);
      drop-shadow-blur: 14px; drop-shadow-color: #00000030; drop-shadow-offset-y: 3px;
      TouchArea { }
@@ -1435,24 +1589,40 @@ export component ReaderWindow inherits Window {
       HorizontalLayout { alignment: center; height: 44px;
        ReciteMic { y: 3px; active: root.recite-active; loading: root.recite-loading; level: root.recite-level; ready: root.recite-introduced; arabic: root.arabic; start => { root.recite-start(); } stop => { root.recite-stop(); } }
       }
-      Rectangle { height: 58px; clip: true;
-       Text { width: parent.width; height: parent.height; text: root.recite-status; color: root.recite-lost ? #d98a12 : UiColors.muted; font-size: 11px; wrap: word-wrap; overflow: elide; horizontal-alignment: center; vertical-alignment: center; }
-       Tooltip { Text { text: root.recite-status; color: UiColors.ink; max-width: 320px; wrap: word-wrap; } }
+      if root.recite-place != "" : Text { text: root.recite-place; color: UiColors.ink; font-size: 12px; font-weight: 600; wrap: word-wrap; horizontal-alignment: center; }
+      if root.recite-place != "" : Rectangle { height: 4px; border-radius: 2px; background: UiColors.edge;
+       accessible-role: progress-indicator; accessible-label: root.arabic ? "موضعك في السورة" : "Your place in the surah"; accessible-value: root.recite-progress; accessible-value-maximum: 1;
+       Rectangle { x: root.arabic ? parent.width - self.width : 0px; width: parent.width * root.recite-progress.clamp(0, 1); height: 4px; border-radius: 2px; background: UiColors.accent; }
+      }
+      // A message longer than usual, such as why the microphone failed, gets more room.
+      Rectangle { height: side-status.preferred-height.clamp(58px, 190px); clip: true;
+       side-status := Text { width: parent.width; height: parent.height; text: root.recite-status; color: root.recite-lost ? #d98a12 : UiColors.muted; font-size: 11px; wrap: word-wrap; overflow: elide; horizontal-alignment: center; vertical-alignment: center; }
+       TextHint { text: root.recite-status; }
       }
       Action { height: 30px; enabled: root.recite-active && !root.recite-finished; text: root.arabic ? "تلقين" : "Hint"; hint: root.arabic ? "أظهر الكلمة التالية (H)" : "Show the next word (H)"; clicked => { root.recite-hint(); } }
       Action { height: 30px; selected: root.recite-hide; subtle: true; text: root.recite-hide ? (root.arabic ? "مخفية" : "Hidden") : (root.arabic ? "ظاهرة" : "Shown"); hint: root.arabic ? "إخفاء الكلمات حتى تُتلى (للحفظ)، أو إظهار الصفحة كاملة" : "Hide words until you recite them (memorising), or show the whole page"; clicked => { root.recite-hide = !root.recite-hide; root.recite-hide-changed(root.recite-hide); } }
       Action { height: 30px; selected: root.recite-strict; subtle: true; text: root.arabic ? "تدقيق" : "Strict"; hint: root.arabic ? "تدقيق أشد: يلتقط تغيّر حرف واحد أكثر، مع احتمال أكبر لتنبيه خاطئ" : "Stricter checking: catches more one-letter changes, with a higher chance of a mistaken flag"; clicked => { root.recite-strict = !root.recite-strict; root.recite-strict-changed(root.recite-strict); } }
       Action { height: 30px; selected: root.recite-list-open; subtle: true; text: (root.arabic ? "مراجعة" : "Review") + (root.recite-mistakes > 0 ? " · " + root.recite-mistakes : ""); hint: root.arabic ? "قائمة الكلمات التي تحتاج مراجعة" : "Words that need another look"; clicked => { root.recite-list-open = !root.recite-list-open; } }
-      Action { height: 30px; quiet: true; enabled: !root.recite-active; text: root.arabic ? "إغلاق" : "Close"; hint: root.arabic ? "إغلاق شريط التسميع" : "Close the recitation bar"; clicked => { root.recite-open = false; root.recite-list-open = false; } }
+      Action { height: 30px; quiet: true; enabled: !root.recite-active; text: root.arabic ? "إغلاق" : "Close"; hint: root.arabic ? "إغلاق شريط التسميع" : "Close the recitation bar"; clicked => { root.close-recite(); } }
      }
     }
-    if root.fullscreen && root.panel == "" : Action { x: root.arabic ? canvas.width - self.width - 8px : 8px; y: 5px; width: 128px; height: 30px; quiet: true; text: root.arabic ? "إنهاء ملء الشاشة" : "Exit full screen"; hint: root.arabic ? "إنهاء ملء الشاشة (Escape)" : "Exit full screen (Escape)"; clicked => { root.fullscreen-requested(); } }
-    if root.fullscreen && root.panel == "" : VerticalLayout { x: root.arabic ? canvas.width - self.width - 4px : 4px; y: 42px; width: 44px; height: root.audio-active && root.player-docked ? 200px : 120px; spacing: 4px;
-     Action { height: 36px; symbol: 8; quiet: true; selected: root.panel == "search"; text: root.arabic ? "بحث" : "Search"; hint: root.arabic ? "بحث" : "Search"; clicked => { if root.panel == "search" { root.panel = ""; } else { root.open-search(); } } }
-     Action { height: 36px; symbol: 9; quiet: true; selected: root.panel == "listen"; text: root.arabic ? "استماع" : "Listen"; hint: root.arabic ? "الاستماع والتلاوة" : "Listening and recitation"; clicked => { root.panel = root.panel == "listen" ? "" : "listen"; } }
-     Action { height: 36px; symbol: 10; quiet: true; selected: root.panel == "settings"; text: root.arabic ? "الخيارات" : "Options"; hint: root.arabic ? "الخيارات" : "Options"; clicked => { root.panel = root.panel == "settings" ? "" : "settings"; } }
-     if root.audio-active && root.player-docked : Action { height: 36px; symbol: root.audio-paused || root.audio-terminal ? 7 : 6; selected: true; enabled: !root.audio-loading; text: root.audio-terminal ? (root.arabic ? "تشغيل مجددًا" : "Play again") : root.audio-paused ? (root.arabic ? "متابعة التلاوة" : "Resume recitation") : (root.arabic ? "إيقاف مؤقت" : "Pause recitation"); clicked => { root.audio-toggle(); } }
-     if root.audio-active && root.player-docked : Action { height: 36px; text: root.arabic ? "إنهاء" : "End"; hint: root.arabic ? "إنهاء التلاوة وإغلاق المشغّل" : "End recitation and close the player"; clicked => { root.audio-end(); } }
+    // Full screen has no title bar: its buttons, and what is playing, sit beside
+    // the page. On a Mac the green button and the menu bar end full screen.
+    if root.fullscreen && root.panel == "" : Rectangle {
+     width: root.rail-w; height: rail.preferred-height;
+     x: root.arabic ? canvas.width - self.width - root.rail-x : root.rail-x; y: root.rail-top;
+     rail := VerticalLayout { spacing: 4px;
+      RailButton { wide: root.rail-wide; icon: "M 6 0 C 2.7 0 0 2.7 0 6 C 0 9.3 2.7 12 6 12 C 9.3 12 12 9.3 12 6 C 12 2.7 9.3 0 6 0 Z M 10.5 10.5 L 16 16"; text: root.arabic ? "بحث" : "Search"; hint: self.text; clicked => { root.context-open = false; root.open-search(); } }
+      RailButton { wide: root.rail-wide; icon: "M 1 9 C 1 4 4 1 8 1 C 12 1 15 4 15 9 M 1 9 L 1 15 L 5 15 L 5 9 Z M 11 9 L 15 9 L 15 15 L 11 15 Z"; selected: root.audio-active; text: root.arabic ? "استماع" : "Listen"; hint: root.arabic ? "الاستماع والتلاوة" : "Listening and recitation"; clicked => { root.context-open = false; root.panel = "listen"; } }
+      if root.recite-ready : RailButton { wide: root.rail-wide; icon: "M 5.5 1.5 C 5.5 -0.5 10.5 -0.5 10.5 1.5 L 10.5 8 C 10.5 10.5 5.5 10.5 5.5 8 Z M 2.5 7 C 2.5 13 13.5 13 13.5 7 M 8 11.5 L 8 15.5 M 5 15.5 L 11 15.5"; selected: root.recite-open || root.recite-active; text: root.arabic ? "تسميع" : "Recite"; hint: root.arabic ? "سمّع من الذاكرة ويتابعك المصحف كلمة بكلمة (تجريبي)" : "Recite from memory; the mushaf follows you word by word (beta)"; clicked => { root.context-open = false; root.recite-open = !root.recite-open || root.recite-active; } }
+      RailButton { wide: root.rail-wide; icon: "M 0 4 L 3 4 M 7 4 L 16 4 M 0 12 L 9 12 M 13 12 L 16 12 M 7 4 A 2 2 0 1 1 3 4 A 2 2 0 1 1 7 4 M 13 12 A 2 2 0 1 1 9 12 A 2 2 0 1 1 13 12"; text: root.arabic ? "الخيارات" : "Options"; hint: self.text; clicked => { root.context-open = false; root.panel = "settings"; } }
+      if !root.native-titlebar : RailButton { wide: root.rail-wide; icon: "M 0 6 L 6 6 L 6 0 M 10 0 L 10 6 L 16 6 M 16 10 L 10 10 L 10 16 M 6 16 L 6 10 L 0 10"; text: root.arabic ? "إنهاء" : "Exit"; hint: root.arabic ? "إنهاء ملء الشاشة (Escape)" : "Exit full screen (Escape)"; clicked => { root.fullscreen-requested(); } }
+     }
+    }
+    if root.place-ticks > 0 && root.current-surah > 0 : Rectangle {
+     x: root.canvas-x * 1px + (root.canvas-w * 1px - self.width) / 2; y: canvas.height - self.height - 5px; width: place-text.preferred-width + 32px; height: 30px;
+     border-radius: 15px; background: UiColors.surface; border-width: 1px; border-color: UiColors.edge; drop-shadow-blur: 12px; drop-shadow-offset-y: 3px; drop-shadow-color: #00000030;
+     place-text := Text { text: root.surah-names[root.current-surah - 1] + "  ·  " + root.label; color: UiColors.ink; font-size: 13px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
     }
     if root.recite-word-open && root.panel == "" : Rectangle {
      width: min(330px, canvas.width - 20px); height: word-column.preferred-height;
@@ -1534,7 +1704,7 @@ export component ReaderWindow inherits Window {
      Text { x: 12px; width: parent.width - 24px; height: parent.height; text: root.notice != "" ? root.notice : root.notification; color: UiColors.muted; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
     }
    }
-
+   if root.audio-active : PlayerBar { height: root.player-h; vertical-stretch: 0; rtl: root.arabic; title: root.audio-title; paused: root.audio-paused; terminal: root.audio-terminal; can-seek: root.audio-can-seek; loading: root.audio-loading; clock: root.audio-clock; status: root.audio-status; progress: root.audio-progress; toggle => { root.audio-toggle(); } end => { root.audio-end(); reader-keys.focus(); } skip(s) => { root.audio-skip(s); } seek(v) => { root.audio-seek(v); } show-ayah => { root.show-recited-ayah(); } settings => { root.context-open = false; root.panel = root.panel == "listen" ? "" : "listen"; } }
   }
  }
  // The tour runs on the live app. It never dims or blocks anything: a ring marks
@@ -1699,4 +1869,16 @@ export component ReaderWindow inherits Window {
  if !root.native-titlebar && !root.window-maximized && !root.fullscreen : Rectangle { x: root.width - 12px; y: 0px; width: 12px; height: 12px; TouchArea { mouse-cursor: nesw-resize; pointer-event(e) => { if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { root.resize-edge(5); } } } }
  if !root.native-titlebar && !root.window-maximized && !root.fullscreen : Rectangle { x: 0px; y: root.height - 12px; width: 12px; height: 12px; TouchArea { mouse-cursor: nesw-resize; pointer-event(e) => { if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { root.resize-edge(6); } } } }
  if !root.native-titlebar && !root.window-maximized && !root.fullscreen : Rectangle { x: root.width - 12px; y: root.height - 12px; width: 12px; height: 12px; TouchArea { mouse-cursor: nwse-resize; pointer-event(e) => { if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { root.resize-edge(7); } } } }
+
+ Timer { interval: 600ms; running: Hints.text != "" && !Hints.open; triggered => { Hints.open = true; } }
+ if Hints.open && Hints.text != "" : Rectangle {
+  hint-measure := Text { visible: false; width: 0px; height: 0px; text: Hints.text; font-size: 12px; accessible-role: none; }
+  width: min(hint-measure.preferred-width, 300px) + 21px; height: hint-text.preferred-height + 12px;
+  x: (Hints.x + (Hints.w - self.width) / 2).clamp(6px, max(6px, root.width - self.width - 6px));
+  // Below the control, or above it when there is no room.
+  y: Hints.y + Hints.h + 6px + self.height <= root.height - 4px ? Hints.y + Hints.h + 6px : max(4px, Hints.y - self.height - 6px);
+  border-radius: 7px; border-width: 1px; border-color: UiColors.edge; background: UiColors.surface;
+  drop-shadow-blur: 10px; drop-shadow-offset-y: 2px; drop-shadow-color: #00000040;
+  hint-text := Text { x: 10px; y: 6px; width: parent.width - 20px; text: Hints.text; color: UiColors.ink; font-size: 12px; wrap: word-wrap; horizontal-alignment: root.arabic ? right : left; accessible-role: none; }
+ }
 }

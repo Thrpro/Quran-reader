@@ -88,6 +88,7 @@ impl Palette {
     /// Colours `t` of the way from this palette to `other`, keeping the ink
     /// readable: a plain mix makes ink and paper the same gray midway between
     /// a dark and a light theme.
+    #[cfg(test)]
     pub fn blend(self, other: Self, t: f32) -> Self {
         let mix = |a: Color, b: Color| Color {
             r: a.r + (b.r - a.r) * t,
@@ -118,6 +119,7 @@ impl Palette {
 }
 
 /// WCAG contrast ratio between two colours.
+#[cfg(test)]
 fn contrast(a: Color, b: Color) -> f32 {
     let luminance = |c: Color| {
         let channel = |n: f32| {

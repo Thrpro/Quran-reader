@@ -110,17 +110,18 @@ fn partial(path: &Path) -> PathBuf {
 fn agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
-        ureq::Agent::config_builder()
-            .https_only(true)
-            // The one redirect is checked and followed by hand below.
-            .max_redirects(0)
-            .max_redirects_will_error(false)
-            .timeout_connect(Some(Duration::from_secs(15)))
-            .timeout_recv_response(Some(Duration::from_secs(30)))
-            .timeout_recv_body(Some(Duration::from_secs(120)))
-            .user_agent(concat!("QuranMushafReader/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .into()
+        crate::fast_connect::agent(
+            ureq::Agent::config_builder()
+                .https_only(true)
+                // The one redirect is checked and followed by hand below.
+                .max_redirects(0)
+                .max_redirects_will_error(false)
+                .timeout_connect(Some(Duration::from_secs(15)))
+                .timeout_recv_response(Some(Duration::from_secs(30)))
+                .timeout_recv_body(Some(Duration::from_secs(120)))
+                .user_agent(concat!("QuranMushafReader/", env!("CARGO_PKG_VERSION")))
+                .build(),
+        )
     })
 }
 

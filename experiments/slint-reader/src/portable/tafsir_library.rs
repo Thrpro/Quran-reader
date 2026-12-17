@@ -1586,18 +1586,19 @@ impl Transport for HttpsTransport {
 fn agent() -> &'static ureq::Agent {
     static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
     AGENT.get_or_init(|| {
-        ureq::Agent::config_builder()
-            .https_only(true)
-            .max_redirects(0)
-            .http_status_as_error(false)
-            .timeout_resolve(Some(Duration::from_secs(8)))
-            .timeout_connect(Some(Duration::from_secs(8)))
-            .timeout_send_request(Some(Duration::from_secs(8)))
-            .timeout_recv_response(Some(Duration::from_secs(8)))
-            .timeout_recv_body(Some(Duration::from_secs(45)))
-            .user_agent("QuranMushafReader-Native/0.2")
-            .build()
-            .into()
+        crate::fast_connect::agent(
+            ureq::Agent::config_builder()
+                .https_only(true)
+                .max_redirects(0)
+                .http_status_as_error(false)
+                .timeout_resolve(Some(Duration::from_secs(8)))
+                .timeout_connect(Some(Duration::from_secs(8)))
+                .timeout_send_request(Some(Duration::from_secs(8)))
+                .timeout_recv_response(Some(Duration::from_secs(8)))
+                .timeout_recv_body(Some(Duration::from_secs(45)))
+                .user_agent("QuranMushafReader-Native/0.2")
+                .build(),
+        )
     })
 }
 fn fetch_https(request: Request, state: &JobState) -> Result<Vec<u8>> {

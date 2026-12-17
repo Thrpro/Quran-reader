@@ -2,6 +2,7 @@
 //! Page turns now retain two original textures and animate in the Slint renderer.
 use crate::app_core::Rect;
 use crate::page_turn;
+#[cfg(test)]
 use std::sync::Arc;
 
 pub struct FoldScene {
@@ -59,21 +60,13 @@ pub fn fold_scene(
     }
 }
 
+#[cfg(test)]
 #[derive(Clone)]
 pub struct Surface {
     pub pixels: Arc<Vec<u8>>,
     pub width: u32,
     pub height: u32,
     pub source: Rect,
-}
-impl Surface {
-    pub fn compatible(&self, other: &Self) -> bool {
-        self.width == other.width && self.height == other.height
-            && [self.source.x, self.source.y, self.source.w, self.source.h]
-                == [other.source.x, other.source.y, other.source.w, other.source.h]
-            // Include the native result, two prepared faces and in-flight output.
-            && self.pixels.len().saturating_mul(6) <= 48 * 1024 * 1024
-    }
 }
 
 /// The largest book raster a page turn retains. A turn keeps the old and new
@@ -89,6 +82,7 @@ pub fn turn_raster_fits(bytes: usize) -> bool {
     bytes > 0 && bytes <= MAX_TURN_RASTER_BYTES
 }
 
+#[cfg(test)]
 pub fn eased(t: f32) -> f32 {
     let t = t.clamp(0., 1.);
     t * t * t * (t * (t * 6. - 15.) + 10.)
@@ -216,6 +210,7 @@ pub fn palette(theme: u32) -> crate::theme::Palette {
     crate::theme::Palette::new(theme)
 }
 
+#[cfg(test)]
 pub fn blend(old: &Surface, new: &Surface, p: f32, from: u32, to: u32) -> Vec<u8> {
     if p <= 0. {
         return old.pixels.as_ref().clone();

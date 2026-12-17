@@ -6,23 +6,23 @@
 
 ### قارئ المصحف
 
-**A beautiful Mushaf for your Windows PC.**<br>
+**A beautiful Mushaf for your computer.**<br>
 Full-window pages, sharp Arabic script, and page turns that feel like paper.<br>
 Free and open source, with no account and no ads.
 
-[![Download for Windows](https://img.shields.io/badge/Download_for_Windows-2f6f4f?style=for-the-badge)](https://github.com/Thrpro/Quran-reader/releases)
+[![Download for Windows](https://img.shields.io/badge/Windows-Download-2f6f4f?style=for-the-badge&labelColor=24292f)](https://github.com/Thrpro/Quran-reader/releases/latest) [![Download for Mac](https://img.shields.io/badge/Mac-Download-2f6f4f?style=for-the-badge&labelColor=24292f)](https://github.com/Thrpro/Quran-reader/releases/latest) [![Download for Linux](https://img.shields.io/badge/Linux-Download-2f6f4f?style=for-the-badge&labelColor=24292f)](https://github.com/Thrpro/Quran-reader/releases/latest)
 
 [See it](#see-it) · [Features](#everything-you-need-nothing-in-the-way) · [Trust the text](#you-can-check-the-quran-text-yourself) · [Questions](#questions) · [Build it](#build-from-source)
 
-<img src="docs/page-turn.gif" alt="Turning Mushaf pages by dragging a corner and with the arrow keys, recorded from the app" width="100%">
+<img src="docs/page-turn.webp" alt="Turning Mushaf pages by dragging a corner and with an arrow key, recorded from the app" width="960" height="521">
 
-<sub>Recorded from the app: one page dragged by its corner, then two turns with the arrow key.</sub>
+<sub>Recorded from the app: one page dragged by its corner, then one turned with the arrow key.</sub>
 
 </div>
 
 <div dir="rtl">
 
-**مصحف جميل لجهازك بنظام ويندوز.** صفحات تملأ النافذة، وخط عربي واضح بأي حجم، وتقليب للصفحات يشبه الورق، مع التفسير والتلاوة. مجاني ومفتوح المصدر، دون حساب أو إعلانات.
+**مصحف جميل لحاسوبك، على ويندوز وماك ولينكس.** صفحات تملأ النافذة، وخط عربي واضح بأي حجم، وتقليب للصفحات يشبه الورق، مع التفسير والتلاوة. مجاني ومفتوح المصدر، دون حساب أو إعلانات.
 
 </div>
 
@@ -34,11 +34,11 @@ This app puts the Mushaf first. There is a slim title bar, and the rest of the w
 
 | | |
 |---|---|
-| 📖 **The page comes first** | No permanent toolbars or bottom bar. The Mushaf fills as much of your window as it can. |
-| ✒️ **Sharp at any size** | Pages are drawn for your exact window and display scale with [Digital Khatt](https://digitalkhatt.org), never stretched from an image. |
-| 🍃 **Turns like paper** | Drag a page by its corner and it follows your hand, or tap an arrow key. Tap quickly and every turn is kept. |
-| 🌙 **Comfortable day or night** | Five themes, from light and sepia to dark gray, pure black and navy night, in a full Arabic or English interface. |
-| 🔒 **Yours to inspect** | No account and no ads. The code is open, and every bundled Quran file is listed with a checksum you can verify. |
+| **The page comes first** | No permanent toolbars. The Mushaf fills as much of your window as it can, and a slim player appears below it only while you listen. |
+| **Sharp at any size** | Pages are drawn for your exact window and display scale with [Digital Khatt](https://digitalkhatt.org), never stretched from an image. |
+| **Turns like paper** | Drag a page by its corner, swipe with two fingers on a trackpad, or tap an arrow key. Tap quickly and every turn is kept. |
+| **Comfortable day or night** | Five themes, from light and sepia to dark gray, pure black and navy night, in a full Arabic or English interface. |
+| **Yours to inspect** | No account and no ads. The code is open, and every bundled Quran file is listed with a checksum you can verify. |
 
 ## See it
 
@@ -69,11 +69,11 @@ Right-click any ayah to open its tafsir. The Mushaf moves over to make room, so 
 
 <table>
 <tr>
-<td width="50%"><img src="docs/screenshots/listening.png" alt="The listening panel with reciter, single-ayah option, playback speed and volume"></td>
+<td width="50%"><img src="docs/screenshots/listening.png" alt="A recitation playing: the ayah being recited is highlighted, and the player below the pages shows the place in the surah"></td>
 <td width="50%"><img src="docs/screenshots/search.png" alt="The search panel listing surahs, with filters for surahs, pages, juz, hizb and quarters"></td>
 </tr>
 <tr>
-<td align="center"><sub>Choose a reciter, speed and volume</sub></td>
+<td align="center"><sub>Listen, and see your place in the surah</sub></td>
 <td align="center"><sub>Go to any ayah, surah, page, juz or hizb</sub></td>
 </tr>
 </table>
@@ -82,19 +82,26 @@ Right-click any ayah to open its tafsir. The Mushaf moves over to make room, so 
 
 **Read**
 - All 604 Mushaf pages, as a two-page spread or a single page
-- Optional contextual lettering from Digital Khatt
-- Full screen with <kbd>F11</kbd>, and bookmarks that stay between sessions
+- Contextual lettering from Digital Khatt, or the standard letter shapes
+- Full screen, and bookmarks that stay between sessions
 - The app reopens where you stopped
 
 **Understand**
 - Tafsir Al-Mukhtasar and Tafsir Al-Saadi in Arabic, and the Saheeh International translation in English
 - All of it bundled, so it works with no internet connection
+- Complete tafsir books (Ibn Kathir, Al-Tabari, Al-Qurtubi, Al-Wasit) to download and read offline
 - Adjustable text size, with footnotes shown under the text
 
 **Listen**
 - Listen from any ayah to the end of its surah, or to a single ayah
 - Choose your reciter, speed and volume, skip ten seconds, or seek
 - The current ayah is highlighted on the page as it is recited
+
+**Recite (beta)**
+- Recite from memory and the Mushaf follows you word by word, keeping words hidden until you recite them
+- It points out words that may have been different or skipped. It can be wrong and can miss mistakes, and it does not replace a teacher
+- Off until you turn it on in **Options**, which downloads its model once (72.5 MB). Your voice stays on your computer
+- Windows, Linux and Apple silicon Macs; not Intel Macs
 
 **Find**
 - Search by text, surah, page, juz, hizb or quarter-hizb
@@ -105,13 +112,16 @@ Right-click any ayah to open its tafsir. The Mushaf moves over to make room, so 
 
 | Action | Key |
 |---|---|
-| Turn the page | <kbd>←</kbd> <kbd>→</kbd> |
+| Turn the page | <kbd>←</kbd> <kbd>→</kbd>, or swipe sideways with two fingers |
 | Search | <kbd>Ctrl</kbd>+<kbd>F</kbd> |
 | Listen | <kbd>Ctrl</kbd>+<kbd>L</kbd> |
 | Options | <kbd>Ctrl</kbd>+<kbd>,</kbd> |
+| Download manager | <kbd>Ctrl</kbd>+<kbd>D</kbd> |
 | Play or pause | <kbd>Ctrl</kbd>+<kbd>Space</kbd> |
 | Full screen | <kbd>F11</kbd> |
 | Close a panel, or leave full screen | <kbd>Esc</kbd> |
+
+On a Mac, the menu bar has Search, Listen and Options too, with <kbd>⌘</kbd>+<kbd>F</kbd>, <kbd>⌘</kbd>+<kbd>L</kbd> and <kbd>⌘</kbd>+<kbd>,</kbd>.
 
 </details>
 
@@ -121,7 +131,7 @@ This is the rule the rest of the project is built around: **interface work must 
 
 - **Sourced, not generated.** The text, page layout, fonts and study data come from the [Quranic Universal Library (QUL)](https://qul.tarteel.ai) by [Tarteel](https://www.tarteel.ai), and from [DigitalKhatt](https://digitalkhatt.org). None of it is AI-generated.
 - **Kept apart from the code.** The app reads its Quran data from a separate resource pack and never regenerates, normalizes or substitutes it.
-- **Checkable by anyone.** `resource-manifest.json` lists a SHA-256 hash for each of the 1,569 bundled files. Run this from the app folder, without launching the app:
+- **Checkable by anyone.** `resource-manifest.json` lists a SHA-256 hash for each of the 1,569 bundled files. Run this from the app folder on Windows, without launching the app:
 
   ```powershell
   ./Verify-Quran-Resources.ps1
@@ -133,15 +143,27 @@ Found something that looks wrong in the text? Please [send a text error report](
 
 ## Get started
 
-1. Download `QuranMushafReader-Setup-x64` from the latest [release](https://github.com/Thrpro/Quran-reader/releases).
-2. Run it. It installs for your Windows account only, so it doesn't ask for administrator rights.
-3. Open Quran Mushaf Reader from the Start menu. A short tour walks you through the app itself, lighting up each part as it explains it; you can see it again from **Options → Take the tour**.
+Everything is on the [latest release](https://github.com/Thrpro/Quran-reader/releases/latest). Nothing else needs to be installed. A short tour walks you through the app the first time; you can see it again from **Options → Take the tour**.
+
+### Windows
+
+1. Download `QuranMushafReader-Setup-x64` and run it. It installs for your Windows account only, so it doesn't ask for administrator rights.
+2. Open Quran Mushaf Reader from the Start menu.
 
 Prefer not to install? Download the ZIP instead, extract it, and run `QuranMushaf.SlintReader.exe`.
 
-You need 64-bit Windows 10 or 11. Nothing else needs to be installed, because the Visual C++ runtime files are included. So far, this version has only been tested on Windows 11.
+You need 64-bit Windows 10 or 11; it has been tested on Windows 11. The installer isn't code-signed yet, so Windows may show "Windows protected your PC". Select **More info**, then **Run anyway**.
 
-Because the installer isn't code-signed yet, Windows may show "Windows protected your PC". Select **More info**, then **Run anyway**.
+### Mac
+
+1. Download the `.dmg`, open it, and drag Quran Mushaf Reader to Applications. One download covers Apple silicon (M1 and later) and Intel Macs, on macOS 11 or later.
+2. Open it. The app isn't signed with a paid Apple certificate, so macOS blocks it the first time. Choose **Done**, then open **System Settings → Privacy & Security**, scroll down, and choose **Open Anyway**. On macOS 14 and earlier, Control-click the app and choose **Open**.
+
+It has been tested on an M5 MacBook Air. The Intel version has had no testing on a real Intel Mac.
+
+### Linux
+
+Download the `.AppImage`, make it executable and run it, or install the `.deb` on Debian or Ubuntu. It needs glibc 2.39 or later (Ubuntu 24.04, Debian 13, Fedora 40).
 
 ## Questions
 
@@ -154,13 +176,13 @@ Reading, search and all bundled tafsir work with no connection. Recitation strea
 <details>
 <summary><b>Does it cost anything, or collect my data?</b></summary>
 
-It's free, with no account, no ads and no analytics. The only servers it contacts are the recitation providers, and only when you ask to listen.
+It's free, with no account, no ads and no analytics. It connects to the internet only when you ask it to: to play or download a recitation, download a tafsir book, or download the Recite model. <a href="PRIVACY.md">PRIVACY.md</a> lists every server.
 </details>
 
 <details>
-<summary><b>Will it slow down my PC?</b></summary>
+<summary><b>Will it slow down my computer?</b></summary>
 
-It's built in native Rust rather than a browser engine. It takes about 90 MB of disk space, and on the test PC it used about 230 MiB of memory after 60 page turns, with idle CPU under 0.1%. <a href="#small-and-light-measured">See how this was measured</a>.
+It's built in native Rust rather than a browser engine. It takes about 130 MB of disk space, and on the Windows test PC it used about 220 MiB of memory after 60 page turns, with idle CPU under 0.1%. <a href="#small-and-light-measured">See how this was measured</a>.
 </details>
 
 <details>
@@ -173,9 +195,9 @@ Start the app with <code>--renderer software</code> (for example, add it to the 
 
 | | Native (this version) | Previous WebView2 version |
 |---|---:|---:|
-| Application and Quran resources on disk | **about 90 MB** | about 61 MB, plus the shared WebView2 runtime |
-| Memory at idle after page turns, standard text | **230 MiB** | 506 MiB |
-| Memory at idle after page turns, contextual lettering | **311 MiB** | 713 MiB |
+| Application and Quran resources on disk | **about 130 MB** | about 61 MB, plus the shared WebView2 runtime |
+| Memory at idle after page turns, standard text | **208 MiB** | 506 MiB |
+| Memory at idle after page turns, contextual lettering | **222 MiB** | 713 MiB |
 | CPU while idle | **under 0.1%** | not measured |
 
 <details>
@@ -183,9 +205,8 @@ Start the app with <code>--renderer software</code> (for example, add it to the 
 
 Working-set memory on Windows 11 with a Ryzen 7 7735HS, in a maximized 1920×1080 window.
 
-- **Native, standard text:** 60 spread turns, measured after 10 seconds of idle.
-- **Native, contextual lettering:** 240 spread turns, measured after 10 seconds of idle. Memory was still rising slowly at the end of the run, by about 0.1 MiB per turn. Peak working set was 341 MiB.
-- **Native renderer:** GPU, which is the default. Page turns ran at up to 144 Hz on the display tested. With software rendering (`--renderer software`), the same two runs on an earlier build measured 98 MiB and 187 MiB, with less smooth page turns.
+- **Native, both lettering styles:** version 0.21, 60 spread turns, measured after 10 seconds of idle. Peak working set was 220 MiB with standard text and 233 MiB with contextual lettering.
+- **Native renderer:** GPU, which is the default. Page turns ran at up to 144 Hz on the display tested. Recite was off.
 - **WebView2 version:** 60 spread turns, measured after 15 seconds of idle, in headless Microsoft Edge rather than the installed WebView2 host. See [MEMORY-PERFORMANCE.md](MEMORY-PERFORMANCE.md).
 
 The two procedures differ, so treat this as a comparison of scale rather than an exact ratio. Your numbers will vary by hardware and window size.
@@ -194,18 +215,15 @@ The two procedures differ, so treat this as a comparison of scale rather than an
 
 ## Project status
 
-The native version is a **preview**. It is close to the earlier WebView2 reader but does not yet match it everywhere.
+Quran Mushaf Reader is ready for everyday reading, study and listening on Windows and Apple silicon Macs. The Linux version is built and tested automatically, but has had less use on real computers. Recite is a beta.
 
-Still in progress:
-- Page-turn animations on very large windows, such as maximized on a 4K display
-- Screen-reader and accessibility testing
-- Testing across more GPUs, displays and mixed-DPI setups
-
-Linux (AppImage, .deb) and macOS (.dmg) builds are made by CI but are previews: they draw pages with a portable renderer and have had far less testing than Windows. So far they have only been published as test builds.
+Still to do:
+- Screen-reader support for the Quran text
+- Testing on more graphics cards, displays and Intel Macs
 
 ## Build from source
 
-You need Rust 1.95 or newer and the Windows x64 MSVC linker and SDK.
+You need Rust 1.95 or newer. On Windows you also need the x64 MSVC linker and SDK; for macOS and Linux, see [PORTING.md](experiments/slint-reader/PORTING.md).
 
 ```powershell
 cd experiments/slint-reader
@@ -221,7 +239,7 @@ target\x86_64-pc-windows-msvc\release\quran-slint-reader-prototype.exe --resourc
 <details>
 <summary>How it works</summary>
 
-Quran pages are drawn by native **DirectWrite and Direct2D** code in Rust, which also produces the map of where each ayah sits on the page. **[Slint](https://slint.dev)** draws the interface around those pages and never shapes the Quran glyphs itself. A background worker prepares neighbouring pages ahead of time, within a fixed memory limit.
+Quran pages are drawn by the app's own text engine in Rust, the same on every system: **[HarfRust](https://github.com/harfbuzz/harfrust)** shapes the Arabic with the Mushaf's fonts, and tiny-skia draws it at your exact display size. It also produces the map of where each ayah sits on the page. **[Slint](https://slint.dev)** draws the interface around those pages and never shapes the Quran glyphs itself. A background worker prepares neighbouring pages ahead of time, within a fixed memory limit.
 
 The earlier WebView2 reader is still in this repository, at the root and in `windows/QuranMushaf.Rust`. [SOURCE-RELEASE.md](SOURCE-RELEASE.md) explains how to build it.
 
@@ -241,7 +259,7 @@ This project was developed with substantial help from AI coding tools for the ap
 
 The **application code** is under the [MIT License](LICENSE). This doesn't relicense the bundled Quran text, fonts, translations, tafsir or other third-party material, which stay under their providers' terms. The interface uses [Slint](https://slint.dev) under its royalty-free license.
 
-[![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png)](https://slint.dev)
+<a href="https://slint.dev"><img src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png" alt="Made with Slint" height="44"></a>
 
 You're free to build on this code. If you distribute a modified version, please identify it as unofficial, so that readers always know which builds carry this project's integrity checks.
 

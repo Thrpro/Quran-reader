@@ -36,6 +36,8 @@ struct ShapedSource {
 pub struct ShapedPage {
     pub lines: BTreeMap<u32, (Shape, Rc<Path>)>,
     gaps: Vec<(u32, f32)>,
+    /// Each glyph's box, by line, in the same coordinates as its path.
+    pub ink: BTreeMap<u32, Vec<SkRect>>,
 }
 
 impl ShapedPage {
@@ -234,7 +236,7 @@ impl Outlines {
                 gaps.push((pair[1] - pair[0], overlap));
             }
         }
-        let page = Rc::new(ShapedPage { lines, gaps });
+        let page = Rc::new(ShapedPage { lines, gaps, ink });
         self.pages.push_back((number, page.clone()));
         while self.pages.len() > 12 {
             self.pages.pop_front();

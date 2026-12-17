@@ -1163,7 +1163,6 @@ impl Controller {
                 Self::repeat_status(ui, inner.as_ref());
                 *inner.last_audio.borrow_mut() = None;
                 ui.set_context_open(false);
-                ui.set_player_expanded(true);
                 Self::start_poll(ui, state, queue, inner, timer);
             }
             Err(error) => {
@@ -1319,13 +1318,25 @@ impl Controller {
                         let weak = ui.as_weak();
                         let inner = inner.clone();
                         let state = state.clone();
+                        let running = Rc::downgrade(&timer);
                         timer.start(
-                            slint::TimerMode::SingleShot,
+                            slint::TimerMode::Repeated,
                             Duration::from_millis(350),
                             move || {
-                                if let Some(ui) = weak.upgrade() {
-                                    Self::save_now(&ui, &state, &inner);
+                                let Some(ui) = weak.upgrade() else { return };
+                                // Writing and checking the file takes about 20 ms,
+                                // which a turning page would show as a stutter.
+                                // Closing the app saves in any case.
+                                if ui.get_turn_running()
+                                    || ui.get_drag_active()
+                                    || ui.get_render_busy()
+                                {
+                                    return;
                                 }
+                                if let Some(timer) = running.upgrade() {
+                                    timer.stop();
+                                }
+                                Self::save_now(&ui, &state, &inner);
                             },
                         );
                     }
