@@ -331,7 +331,7 @@ component PlayerBar inherits Rectangle {
  in property <string> title; in property <string> clock; in property <string> status; in property <float> progress;
  callback toggle(); callback end(); callback skip(int); callback seek(float); callback show-ayah(); callback settings();
  private property <bool> stopped: root.paused || root.terminal;
- private property <string> detail: root.status != "" ? root.status : root.clock;
+ private property <string> detail: root.status != "" ? root.status : root.clock == "" ? "" : root.clock + "  ·  " + Math.floor(root.progress.clamp(0, 1) * 100) + "%";
  private property <length> side: root.width >= 860px ? 190px : root.width >= 640px ? 140px : 0px;
  background: UiColors.surface;
  Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: UiColors.edge; }
@@ -362,7 +362,6 @@ component PlayerBar inherits Rectangle {
   VerticalLayout { layout-order: root.rtl ? 3 : 2; horizontal-stretch: 1; alignment: center;
    SeekTrack { min-width: 60px; value: root.progress; rtl: root.rtl; enabled: root.can-seek; label: root.rtl ? "موضع التلاوة في السورة" : "Position in the surah"; seek(v) => { root.seek(v); } }
   }
-  Text { layout-order: root.rtl ? 2 : 3; width: 38px; text: Math.floor(root.progress.clamp(0, 1) * 100) + "%"; color: UiColors.muted; font-size: 12px; font-weight: 600; horizontal-alignment: root.rtl ? left : right; vertical-alignment: center; }
   HorizontalLayout { layout-order: root.rtl ? 1 : 4; spacing: 2px; padding-top: 12px; padding-bottom: 12px;
    Action { layout-order: root.rtl ? 1 : 0; width: 32px; quiet: true; symbol: 10; text: self.hint; hint: root.rtl ? "إعدادات الاستماع" : "Listening settings"; clicked => { root.settings(); } }
    Action { layout-order: root.rtl ? 0 : 1; width: 32px; quiet: true; symbol: 12; text: self.hint; hint: root.rtl ? "إنهاء التلاوة وإغلاق المشغّل" : "End recitation and close the player"; clicked => { root.end(); } }
