@@ -31,7 +31,7 @@ ureq = { version = "3.5", default-features = false, features = ["rustls"] }
 sha2 = "0.11"
 # Plain 2-D matrix types used by the shared page-turn geometry; they build on
 # every platform.
-windows-numerics = "0.3"
+windows-numerics = "0.101"
 
 # Windows: DirectWrite fallback text, Windows media playback and WinHTTP
 # downloads, shared with the protected native app.
