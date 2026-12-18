@@ -12,7 +12,7 @@ Free and open source, with no account and no ads.
 
 [![Download for Windows](https://img.shields.io/badge/Windows-Download-2f6f4f?style=for-the-badge&labelColor=24292f)](https://github.com/Thrpro/Quran-reader/releases/latest) [![Download for Mac](https://img.shields.io/badge/Mac-Download-2f6f4f?style=for-the-badge&labelColor=24292f)](https://github.com/Thrpro/Quran-reader/releases/latest) [![Download for Linux](https://img.shields.io/badge/Linux-Download-2f6f4f?style=for-the-badge&labelColor=24292f)](https://github.com/Thrpro/Quran-reader/releases/latest)
 
-[See it](#see-it) · [Features](#everything-you-need-nothing-in-the-way) · [Trust the text](#you-can-check-the-quran-text-yourself) · [Questions](#questions) · [Build it](#build-from-source)
+[Website](https://thrpro.github.io/Quran-reader/) · [See it](#see-it) · [Features](#everything-you-need-nothing-in-the-way) · [Trust the text](#you-can-check-the-quran-text-yourself) · [Questions](#questions) · [Build it](#build-from-source)
 
 <img src="docs/page-turn.webp" alt="Turning Mushaf pages by dragging a corner and with an arrow key, recorded from the app" width="960" height="521">
 
