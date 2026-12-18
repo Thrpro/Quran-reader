@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script>
+const root=document.documentElement
+function preference(k,v){try{if(v)localStorage.setItem(k,v);return localStorage.getItem(k)}catch{return null}}
+const selected=new URLSearchParams(location.search).get('lang')
+const ar=(['ar','en'].includes(selected)?selected:preference('language')||navigator.language.split('-')[0])==='ar'
+root.lang=ar?'ar':'en';root.dir=ar?'rtl':'ltr'
+root.dataset.mode=preference('mode')||'light'
+</script><title>Quran Mushaf Reader: free Quran app for Mac, Windows and Linux</title><meta name="description" content="Read the Quran offline with full Mushaf pages, tafsir and verse-by-verse recitation. Free and open source for Mac, Windows and Linux."><link rel="canonical" href="https://thrpro.github.io/Quran-reader/"><meta name="theme-color" content="#09634f"><meta property="og:type" content="website"><meta property="og:site_name" content="Quran Mushaf Reader"><meta property="og:title" content="Quran Mushaf Reader: the Quran on your computer"><meta property="og:description" content="Full Mushaf pages, tafsir and recitation. Free and open source for Mac, Windows and Linux, with no ads or account."><meta property="og:url" content="https://thrpro.github.io/Quran-reader/"><meta property="og:image" content="https://thrpro.github.io/Quran-reader/assets/img/social-card.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Quran Mushaf Reader","alternateName":"قارئ المصحف","applicationCategory":"ReferenceApplication","operatingSystem":"macOS 11+, Windows 10, Windows 11, Linux","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://opensource.org/licenses/MIT","downloadUrl":"https://github.com/Thrpro/Quran-reader/releases/latest","inLanguage":["ar","en"]}</script><link rel="preload" href="assets/9ed8dcb02e6c.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="assets/382475f38242.woff2" as="font" type="font/woff2" crossorigin><link rel="apple-touch-icon" href="assets/e95660190255.png"><link rel="preconnect" href="https://api.github.com" crossorigin><link rel="icon" href="assets/e95660190255.png"><style>@font-face{font-display:swap;font-family:Plex;src:url(assets/9ed8dcb02e6c.woff2)}@font-face{font-display:swap;font-family:Plex;font-weight:600;src:url(assets/63f4757271e4.woff2)}@font-face{font-display:swap;font-family:Source;src:url(assets/382475f38242.woff2)}
+*{box-sizing:border-box}html{scroll-behavior:smooth;--green:#09634f;--ink:#132f29;--paper:#fcfbf6}body{margin:0;background:var(--paper);font:1rem/1.55 Plex,Arial,sans-serif;color:var(--ink)}button,a{font:inherit;color:inherit;cursor:pointer;text-decoration:none}button{border:0;background:none;padding:0}a:hover,button:hover{color:var(--green)}header,nav,.brand,nav a,.actions,.primary,.secondary,.platform,#tabs,#tabs button,footer,#controls,#systems a{display:flex;align-items:center;justify-content:center}header,footer{margin:auto;width:min(90%,1220px);height:88px;gap:32px}header{justify-content:space-between}.brand{gap:11px;font:600 1.24rem Source,Georgia;letter-spacing:-.045em}.brand img{width:42px}nav{gap:36px;margin-left:auto}nav a{gap:7px;font-size:.97rem}i,svg{display:inline-flex;width:19px;height:19px;flex:none}.primary,.secondary{font-weight:600;border-radius:100px;gap:10px;padding:0 26px;height:54px;transition:.2s}.primary{background:var(--green);color:white;box-shadow:0 3px 6px #062f2315}.primary:hover{background:#064839;color:white;transform:translateY(-2px)}.small{height:42px;font-size:.94rem;padding:0 22px}.secondary{border:1px solid #b6c5bd;background:#ffffff70}.secondary:hover{background:white;border-color:var(--green)}
+.hero,.end{text-align:center;position:relative;isolation:isolate}.hero{padding:clamp(50px,5vw,86px) 0 0;background:linear-gradient(var(--paper) 0%,#f8f8ed 25%,#c1d9c6 48%,#357564 71%,#0b4439 86%)}.hero:before,.end:before{content:"";position:absolute;inset:0;background:url(assets/304fb8d394e9.svg);mask-image:linear-gradient(90deg,#000,transparent 32%,transparent 68%,#000),linear-gradient(transparent,#000 19%,#000 58%,transparent 90%);mask-composite:intersect;z-index:-1;opacity:.39}
+h1,h2,h3{font-family:Source,Georgia,serif;font-weight:500;line-height:1.1;letter-spacing:-.055em;margin:0}h1{font-size:clamp(3.4rem,6.1vw,6.4rem)}em{font-family:Georgia,'Times New Roman',serif;color:var(--green);font-weight:400;letter-spacing:-.055em}.intro{max-width:635px;width:90%;margin:21px auto 29px;font-size:1.22rem;color:#465b54;text-wrap:balance}.actions{gap:14px}.platform{gap:5px;margin:14px auto 0;font-size:.92rem;color:#37594e}.platform i,.platform svg{width:15px}
+#features{padding-top:48px;scroll-margin-top:0}#tabs{gap:3px;margin:0 auto 22px;border:1px solid #ffffffc9;background:#ffffffb0;width:fit-content;border-radius:50px;padding:5px;box-shadow:0 3px 16px #253d300b}#tabs button{gap:8px;font-size:.95rem;border-radius:50px;padding:10px 19px}#tabs button:hover{background:#e2eee6}#tabs [aria-pressed=true],#tabs [aria-pressed=true]:hover{background:#103f35;color:white}.screen{width:min(84%,1090px);margin:auto;position:relative;aspect-ratio:16/9;border-radius:16px;overflow:hidden;box-shadow:0 26px 68px #042c244a,0 0 0 6px #ffffff61;background:#eeede4}.screen>*:not(button),#media>*{width:100%;height:100%;object-fit:contain}#expand,.close{position:absolute;right:15px;bottom:15px;display:grid;place-items:center;width:38px;height:38px;background:#103e35;color:white;border-radius:50%}.caption{padding:54px 5% 66px;color:white}.caption p,#viewer p{max-width:590px;margin:14px auto 0;text-wrap:balance;font-size:1.1rem}.caption p{color:#daeae1}h2{font-size:clamp(2rem,3.5vw,3.3rem)}.caption h2{font-size:2.35rem}
+#faq{width:min(89%,800px);margin:100px auto}#faq h2{text-align:center;margin-bottom:42px}details{border-top:1px solid #ccd6cf;padding:21px 0}details:last-child{border-bottom:1px solid #ccd6cf}summary{cursor:pointer;font-size:1.15rem;font-weight:600;list-style:none}summary::-webkit-details-marker{display:none}summary:after{content:'+';float:right}details[open] summary:after{content:'−'}details p{color:#465b54;margin-bottom:0}p a,.all{text-decoration:underline}.end{background:#e5eee3;padding:65px 0}.end img{width:68px}.end h2{margin:15px 0 28px}.end button{margin:auto}footer strong{margin-right:auto}
+dialog{border:0;border-radius:22px;background:var(--paper);color:inherit;padding:42px 30px 30px;text-align:center;width:min(94%,450px)}dialog::backdrop{background:#062820bd;backdrop-filter:blur(6px)}body:has(dialog[open]){overflow:hidden}.close{top:10px;right:10px;z-index:2;font-size:1.6rem}dialog h2{font-size:2rem}#systems{margin:26px 0}#systems a{border-radius:14px;background:#e3eee6;gap:14px;margin:10px 0;padding:14px;font-weight:600}#systems a:hover{background:#c7dfd0}.all{font-size:.94rem}#viewer{width:min(96%,1090px,133vh);padding:0 0 20px}#media{aspect-ratio:16/9;background:#eee}#viewer h3{font-size:1.7rem;margin-top:18px}#viewer p{font-size:1rem;padding:0 12px}#controls{gap:10px;margin-top:16px;flex-wrap:wrap}#controls button{padding:6px 12px;border-radius:25px}#controls [aria-pressed=true]{background:var(--green);color:white}
+@media(max-width:760px){header{height:72px;gap:0}nav{display:none}.brand{font-size:1rem;gap:6px}.brand img{width:33px}.small{padding:0 14px;height:37px;font-size:.86rem}h1{font-size:clamp(2.7rem,11.6vw,4.5rem)}em{display:block}.intro{font-size:1.05rem;margin:20px auto 24px}.actions{gap:8px}.actions>*{font-size:.91rem;padding:0 14px;height:48px;gap:6px}#features{padding-top:32px}#tabs{width:94%;justify-content:space-evenly;border-radius:20px;padding:4px;gap:0}#tabs button{flex:1;flex-direction:column;font-size:.8rem;padding:7px 0;border-radius:16px;gap:4px}.screen{width:94%;border-radius:8px}#expand{width:30px;height:30px;right:6px;bottom:6px}.caption h2{font-size:1.9rem}.caption{padding:36px 5% 46px}.caption p{font-size:1rem}#faq{margin:65px auto}summary{font-size:1rem;display:flex;justify-content:space-between;gap:12px}footer{gap:18px;font-size:.88rem;flex-wrap:wrap;height:auto;padding:26px 0}footer strong{width:100%;text-align:center}.hero:before{opacity:.22}.hero{background:linear-gradient(var(--paper),#e4eddd 50%,#0b4439 78%)}#controls{gap:0;font-size:.86rem}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@font-face{font-display:swap;font-family:Arabic;src:url(assets/6010e7fd0dce.woff2)}@font-face{font-display:swap;font-family:Arabic;font-weight:600;src:url(assets/16734a5adb27.woff2)}@font-face{font-display:swap;font-family:Amiri;font-weight:700;src:url(assets/c775d9f8c3a7.woff2)}
+header{gap:22px}nav{margin:0;margin-inline-start:auto;gap:26px}#language{font:600 1rem Arabic,Plex,sans-serif}#mode{display:grid;place-items:center;width:36px;height:36px;border:1px solid #899e9455;border-radius:50%;flex:none}footer strong{margin:0;margin-inline-end:auto}
+
+[dir=rtl] body{font-family:Arabic,Plex,sans-serif;line-height:1.8}[dir=rtl] :is(h1,h2,h3,em,.brand){font-family:Amiri,serif;font-weight:700;font-style:normal;letter-spacing:0;line-height:1.4}[dir=rtl] .brand{font-size:1.65rem}[dir=rtl] .intro{margin-top:8px}[dir=rtl] summary:after{float:left}[dir=rtl] .close{right:auto;left:10px}[dir=rtl] #tabs button{padding-block:8px}
+@media(max-width:940px){nav{display:none}#language{margin-inline-start:auto}header{gap:14px}}
+@media(max-width:760px){header{gap:10px}#language{font-size:.92rem}[dir=rtl] .brand{font-size:1.24rem}[dir=rtl] h1{line-height:1.32}[dir=rtl] .intro{margin-top:16px}}
+@media(max-width:520px){header .small{display:none}header{width:92%}#mode{width:33px;height:33px}}
+@media(max-width:370px){.actions{flex-direction:column}.actions>*{width:80%}.brand{font-size:.9rem}header{gap:6px}}
+
+
+
+
+
+
+
+
+#media>*{display:block}
+[dir=rtl] .hero h1{line-height:1.28}
+[dir=rtl] .intro{font-size:1.26rem;line-height:1.8}
+[dir=rtl] .caption h2{line-height:1.55}
+[data-mode=dark]{color-scheme:dark;--paper:#101918;--ink:#fbf5e8;--green:#9ad9c1}
+[data-mode=dark] .hero{background:radial-gradient(ellipse 66% 42% at 50% 49%,#215447 0%,transparent 94%),linear-gradient(#101918 0%,#142422 27%,#193831 64%,#101918 100%)}
+[data-mode=dark] .hero:before{opacity:.28}
+[data-mode=dark] em{color:#a6deca}
+[data-mode=dark] :is(.intro,.platform,details p,.caption p){color:#c5d2ca}
+[data-mode=dark] .primary{background:#a6deca;color:#092f25;box-shadow:0 4px 20px #081c1a55}
+[data-mode=dark] .primary:hover{background:#c8efde}
+[data-mode=dark] .secondary{border-color:#78948b;background:#172b27}
+[data-mode=dark] :is(#tabs,#systems a,.end){background:#192c29}
+[data-mode=dark] #tabs{border-color:#ffffff26;box-shadow:0 8px 24px #04161233}
+[data-mode=dark] :is(#tabs button:hover,#systems a:hover,.secondary:hover){background:#294840}
+[data-mode=dark] :is(#tabs,#controls) button[aria-pressed=true]{background:#f3efdf;color:#142e28}
+[data-mode=dark] .screen{background:#212121;box-shadow:0 20px 60px #0004,0 0 0 5px #ffffff14,0 0 0 1px #ffffff4a}
+[data-mode=dark] details{border-color:#354843}
+[data-mode=dark] #mode{color:#f4d599;border-color:#e7cb8d4a}
+[data-mode=dark] .end:before{opacity:.18}
+@media(min-width:761px) and (max-width:900px){#tabs button{padding-inline:12px}}
+@media(max-width:760px){[dir=rtl] .intro{font-size:1.08rem}}
+@media(max-width:425px){#tabs button{font-size:.76rem}#tabs{width:97%}}
+.screen>.transport:not(button){width:auto;height:auto;position:absolute;bottom:15px;left:15px;background:#103e35ed;color:white;border-radius:24px;font-size:.88rem}
+.transport button{padding:8px 14px;color:white}.transport button+button{border-inline-start:1px solid #fff4}
+.transport button:hover{text-decoration:underline}
+.screen video,#media video{background:#ede4d4}
+
+.screen,#media{aspect-ratio:59/32;border-radius:1.65% / 3.04%;overflow:hidden}
+.screen video,#media video{display:block;border-radius:inherit;object-fit:cover}
+#viewer{border-radius:16px}
+@media(max-width:600px){.screen>.transport:not(button){bottom:6px;left:6px;font-size:.8rem}.transport button{padding:6px 10px}}
+#features>.transport{display:flex;align-items:center;justify-content:center;width:fit-content;margin:23px auto 0;background:#0b342dcc;color:#fff;border:1px solid #ffffff42;border-radius:32px;padding:3px 5px;font-size:.92rem}
+.transport #expand{position:static;background:transparent;border-radius:0;padding:0 15px;width:auto;height:24px}
+.caption{padding-top:26px}
+#media{background:transparent}
+#viewer .close{top:auto;right:10px;bottom:8px}
+#viewer{padding-bottom:50px}
+[dir=rtl] #viewer .close{right:auto;left:10px}
+.screen video,#media video{object-fit:contain}
+.hero h1{text-wrap:balance}.hero h1 em{display:block}
+[dir=rtl] .hero h1{max-width:none}
+
+.release:empty{display:none}.release{margin:8px auto 0;width:min(90%,560px);font-size:.86rem;color:#4d6a60;text-wrap:balance}
+
+.rows{width:min(90%,1100px);margin:110px auto 0;display:grid;gap:110px}
+.row{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:64px;align-items:center}
+.row h2{font-size:clamp(2rem,3.4vw,2.9rem);margin-bottom:16px}
+.row .copy p{color:#465b54;font-size:1.1rem;margin:0 0 12px;max-width:470px}
+.row .copy a{text-decoration:underline;color:var(--green);font-weight:600;font-size:.98rem}
+.row figure{margin:0}
+.shot img{display:block;width:100%;height:auto;border-radius:14px;box-shadow:0 22px 60px #042c2433,0 0 0 1px #0000000d}
+.values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5%;margin-top:-10px}
+.values article{display:flex;flex-direction:column;align-items:flex-start;border-top:1px solid #cdd8d0;padding-top:32px}
+.values article>i{color:var(--green);width:28px;height:28px;margin-bottom:22px}
+.values article>i svg{width:28px;height:28px}
+.values h3{font-size:1.75rem;letter-spacing:-.03em}
+.values p{color:#465b54;font-size:1rem;margin:14px 0 22px}
+.values a{margin-top:auto}
+.textlink{display:inline-flex;align-items:center;gap:6px;color:var(--green);font-weight:600;font-size:.96rem}
+.textlink i,.textlink svg{width:16px;height:16px}
+.row .copy a.textlink{text-decoration:none}
+.textlink:hover span{text-decoration:underline;text-underline-offset:.2em}
+#install{background:#f0f3eb;margin-top:120px;scroll-margin-top:0}
+.installation{width:min(90%,1100px);margin:auto;padding-block:clamp(74px,8vw,124px);display:grid;grid-template-columns:4fr 6fr;gap:7%;align-items:center}
+.pick h2{font-size:clamp(2.2rem,4vw,3.3rem)}
+.pick>p{color:#465b54;font-size:1.08rem;margin:18px 0 26px}
+#ostabs{display:flex;gap:3px;padding:5px;width:fit-content;border-radius:44px;border:1px solid #163e2b26;background:#fffdf3d9}
+#ostabs button{display:flex;align-items:center;gap:8px;border-radius:50px;padding:0 18px;height:42px;font-weight:600;font-size:.97rem}
+#ostabs button svg{width:18px;height:18px}
+#ostabs button:hover{background:#0c573b10}
+#ostabs [aria-pressed=true],#ostabs [aria-pressed=true]:hover{background:var(--green);color:#fff}
+.steps{background:#fffefa;border-radius:24px;padding:clamp(24px,3.5vw,46px);border:1px solid #163e2b26;box-shadow:0 14px 40px #0b3a2f0f}
+.steps h3{font-size:2rem;text-align:start}
+.steps .req{color:#5b7168;margin:8px 0 0;font-size:.98rem}
+.steps ol{padding-inline-start:1.2em;margin:22px 0 0;line-height:1.5}
+.steps li{padding-inline-start:5px;margin:10px 0}
+.steps li::marker{color:var(--green);font-weight:600}
+.steps code{font-size:.9em;background:#f0f3eb;padding:1px 6px;border-radius:5px}
+.steps .dl{display:inline-flex;align-items:center;gap:12px;margin-top:24px;min-height:56px;padding:10px 24px 10px 20px;background:var(--green);color:#fff;border-radius:16px;font-weight:600;box-shadow:0 4px 12px #062f2326;transition:.2s}
+.steps .dl:hover{background:#064839;color:#fff;transform:translateY(-2px)}
+.steps .dl svg{width:22px;height:22px}
+.steps .dl .t{display:flex;flex-direction:column;align-items:flex-start;line-height:1.25}
+.steps .dl small{font-weight:400;font-size:.82rem;opacity:.8}
+.steps .checks{margin:18px 0 0;display:flex;width:fit-content}
+.steps .why{margin:22px 0 0;padding-top:18px;border-top:1px solid #163e2b1f;color:#5b7168;font-size:.9rem}
+[data-mode=dark] .values article{border-color:#354843}
+[data-mode=dark] :is(.values p,.pick>p,.steps .req,.steps .why){color:#c5d2ca}
+[data-mode=dark] :is(.textlink,.values article>i){color:#a6deca}
+[data-mode=dark] #install{background:#102823}
+[data-mode=dark] .steps{background:#162e29;border-color:#def0df30}
+[data-mode=dark] #ostabs{background:#132f2ceb;border-color:#def0df30}
+[data-mode=dark] #ostabs [aria-pressed=true]{background:#a3e0c2;color:#0d3128}
+[data-mode=dark] .steps .dl{background:#a6deca;color:#092f25}
+[data-mode=dark] .steps code{background:#0003}
+[dir=rtl] .values h3{font-family:Amiri,serif;font-weight:700;letter-spacing:0}
+[dir=rtl] .steps h3{text-align:right}
+@media(max-width:900px){.values{grid-template-columns:1fr;gap:30px}.installation{grid-template-columns:1fr;gap:36px}}
+@media(max-width:520px){#ostabs button{padding-inline:12px;font-size:.9rem;height:38px}.steps .dl{width:100%}}
+@media(max-width:860px){.rows{gap:80px;margin-top:80px}.row{grid-template-columns:1fr;gap:28px}.stats div{grid-template-columns:1fr;gap:4px}}
+[data-mode=dark] :is(.row .copy p,.ledger dt,.chain small,.stats span,#install .lead,#install .why,#install .req,.release){color:#c5d2ca}
+</style></head>
+<body>
+<header><a class="brand" href="#"><img src="assets/e95660190255.png" alt="">Quran Mushaf Reader</a><nav><a href="#features">Features</a><a href="#faq">FAQ</a><a href="#install">Install</a><a href="https://github.com/Thrpro/Quran-reader"><i data-icon="git"></i>GitHub</a></nav><a id="language" lang="ar" href="?lang=ar">العربية</a><button id="mode" aria-label="Dark mode"></button><button class="primary small" onclick="downloads.showModal()">Download</button></header>
+<main><section class="hero">
+<h1>A beautiful Quran app <em>for your computer.</em></h1>
+<p class="intro">Read full Mushaf pages, explore tafsir, and follow each ayah as you listen. Free and open source, with no ads or account required.</p>
+<div class="actions"><a class="primary" id="mainDownload" href="https://github.com/Thrpro/Quran-reader/releases/latest">Download free</a></div>
+<button class="platform" onclick="downloads.showModal()">All platforms <i data-icon="down"></i></button>
+<p class="release" id="release"></p>
+<div id="features">
+<div id="tabs" aria-label="Preview app features" role="group"></div>
+<div class="screen"><video playsinline muted preload="metadata" aria-label="Mushaf page turn"></video><img hidden alt=""><button id="expand" aria-label="Expand preview"><i data-icon="expand"></i></button></div>
+<div class="caption" aria-live="polite"><h2></h2><p></p></div>
+</div></section>
+
+<section class="rows" aria-label="Why people use it" data-ar-label="لماذا يستخدمه الناس">
+
+<div class="row">
+<div class="copy">
+<h2 data-ar="يعمل دون إنترنت">Works without a connection</h2>
+<p data-ar="القراءة والبحث والتفاسير المضمّنة تعمل دون اتصال. ونزّل التلاوات وكتب التفسير الإضافية مرة واحدة، فتبقى معك حتى دون إنترنت.">Reading, search and the included tafsir all work offline. Download recitations and extra tafsir books once, and they stay with you without a connection too.</p>
+<p><a class="textlink" href="https://github.com/Thrpro/Quran-reader/blob/main/PRIVACY.md"><span data-ar="متى يتصل التطبيق بالإنترنت">When the app goes online</span><i data-icon="out"></i></a></p>
+</div>
+<figure class="shot"><img src="assets/a31046edc82e.webp" width="1920" height="1080" loading="lazy" alt="Al-Fatihah and the opening of Al-Baqarah across a two-page spread, in the dark gray theme" data-ar-alt="الفاتحة ومطلع البقرة على صفحتين متقابلتين بالمظهر الرمادي الداكن"></figure>
+</div>
+
+<div class="values">
+<article><i data-icon="github"></i><h3 data-ar="مجاني ومفتوح المصدر">Free and open source</h3>
+<p data-ar="لا إعلانات ولا اشتراكات ولا حسابات. تصفّح الشيفرة كاملة على GitHub، وتابع التغييرات أو أبلغ عن مشكلة.">No ads, subscriptions or accounts. Browse the code on GitHub, see what's changed, or report a problem.</p>
+<a class="textlink" href="https://github.com/Thrpro/Quran-reader"><span data-ar="الشيفرة المصدرية">View source code</span><i data-icon="out"></i></a></article>
+<article><i data-icon="verified"></i><h3 data-ar="نص يمكنك التحقق منه">Verifiable Quran text</h3>
+<p data-ar="النص وتخطيط الصفحات من المكتبة القرآنية الشاملة (QUL) من ترتيل، والخط من الخط الرقمي. ولكل ملف بصمة منشورة.">The text and layout come from Tarteel's Quranic Universal Library, with script by DigitalKhatt. Each file has a published checksum.</p>
+<a class="textlink" href="https://github.com/Thrpro/Quran-reader#you-can-check-the-quran-text-yourself"><span data-ar="تحقّق من نسختك">Verify your copy</span><i data-icon="out"></i></a></article>
+<article><i data-icon="feather"></i><h3 data-ar="خفيف على جهازك">Light on your computer</h3>
+<p data-ar="تطبيق أصلي بلغة Rust يشغل نحو ١٣٠ ميغابايت مع كل موارد القرآن، واستهلك في اختبار المشروع أقل من ٠٫١٪ من المعالج عند الخمول.">The native Rust app takes about 130 MB on disk with all Quran resources. In the project's test it used under 0.1% CPU while idle.</p>
+<a class="textlink" href="https://github.com/Thrpro/Quran-reader#small-and-light-measured"><span data-ar="نتائج الاختبار">See the measurements</span><i data-icon="out"></i></a></article>
+</div>
+</section>
+
+<section id="install"><div class="installation">
+<div class="pick">
+<h2 data-ar="تثبيت قارئ المصحف">Install the reader</h2>
+<p data-ar="اختر نظام التشغيل لعرض ملف التنزيل وخطوات التثبيت.">Choose your operating system for the download and installation steps.</p>
+<div id="ostabs" role="group" aria-label="Operating system" data-ar-label="نظام التشغيل"></div>
+</div>
+<div class="steps" aria-live="polite">
+<div class="panel" data-system="Windows"><h3 dir="ltr">Windows</h3><p class="req" data-ar="ويندوز 10 أو 11، 64 بت.">Windows 10 or 11, 64-bit.</p><ol>
+<li data-ar="شغّل المثبّت. لا يحتاج إلى صلاحيات المسؤول.">Run the installer. It doesn't need administrator rights.</li>
+<li data-ar="إن ظهرت رسالة «<bdi>Windows protected your PC</bdi>» فاختر <bdi>More info</bdi>، ثم <bdi>Run anyway</bdi>.">If you see “Windows protected your PC”, choose More info, then Run anyway.</li>
+<li data-ar="افتح قارئ المصحف من قائمة ابدأ.">Open Quran Mushaf Reader from the Start menu.</li>
+</ol><a class="dl" href="https://github.com/Thrpro/Quran-reader/releases/latest">Download for Windows</a></div>
+<div class="panel" data-system="Mac" hidden><h3 dir="ltr">macOS</h3><p class="req" data-ar="<bdi>macOS 11</bdi> أو أحدث، لمعالجات <bdi>Apple silicon</bdi> و<bdi>Intel</bdi>.">macOS 11 or later, Apple silicon or Intel.</p><ol>
+<li data-ar="افتح ملف <bdi>.dmg</bdi> واسحب التطبيق إلى مجلد <bdi>Applications</bdi>.">Open the .dmg and drag the app to Applications.</li>
+<li data-ar="افتح التطبيق. إن قال <bdi>macOS</bdi> إنه لا يستطيع التحقق منه، فاختر <bdi>Done</bdi>.">Open it. If macOS says it can't verify the app, choose Done.</li>
+<li data-ar="افتح إعدادات النظام، ثم الخصوصية والأمان، ومرّر لأسفل واختر <bdi>Open Anyway</bdi>.">Open System Settings, then Privacy &amp; Security, scroll down and choose Open Anyway.</li>
+</ol><a class="dl" href="https://github.com/Thrpro/Quran-reader/releases/latest">Download for Mac</a></div>
+<div class="panel" data-system="Linux" hidden><h3 dir="ltr">Linux</h3><p class="req" data-ar="أوبونتو 24.04 أو دبيان 13 أو فيدورا 40 أو أحدث.">Ubuntu 24.04, Debian 13, Fedora 40 or newer.</p><ol>
+<li data-ar="نزّل ملف AppImage.">Download the AppImage.</li>
+<li data-ar="اجعله قابلًا للتشغيل: من الخصائص، أو بالأمر <code dir=ltr>chmod +x</code>.">Make it executable, in its Properties or with <code>chmod +x</code>.</li>
+<li data-ar="افتحه. وتتوفر أيضًا حزمة <bdi>.deb</bdi> لدبيان وأوبونتو.">Open it. A .deb is also available for Debian and Ubuntu.</li>
+</ol><a class="dl" href="https://github.com/Thrpro/Quran-reader/releases/latest">Download for Linux</a></div>
+<a class="textlink checks" href="https://github.com/Thrpro/Quran-reader/releases/latest"><span data-ar="ملفات التنزيل وبصمات التحقق">Files and checksums</span><i data-icon="out"></i></a>
+<p class="why" data-ar="يظهر التحذير لأن التطبيق غير موقَّع بعد بشهادة مدفوعة من آبل أو مايكروسوفت، ويُظهره ماك وويندوز لكل تطبيق غير موقَّع. الشيفرة المصدرية كاملة على GitHub، ولكل تنزيل بصمة تحقق يمكنك مطابقتها.">The warning appears because the app isn't signed with a paid Apple or Microsoft certificate yet, and Mac and Windows show it for every app that isn't. The full source code is on GitHub, and each download has a checksum you can compare.</p>
+</div>
+</div></section>
+
+<section id="faq"><h2>Frequently asked questions</h2>
+<details><summary>Is Quran Mushaf Reader free?</summary><p>Yes. The app is open source, with no ads, subscriptions or sign-in. You can inspect the <a href="https://github.com/Thrpro/Quran-reader">source code on GitHub</a>.</p></details>
+<details><summary>Can I read and listen offline?</summary><p>Reading, search and the included tafsir work offline. To listen without a connection, open Download manager in Options and save a surah with your preferred reciter.</p></details>
+<details><summary>Where does the Quran text come from?</summary><p>The text and page layout come from Tarteel’s Quranic Universal Library. DigitalKhatt renders the Arabic script. The project explains <a href="https://github.com/Thrpro/Quran-reader#you-can-check-the-quran-text-yourself">how to verify your copy</a>.</p></details>
+<details><summary>How lightweight is the app?</summary><p>Quran Mushaf Reader is a native desktop app written in Rust. It uses about 130 MB of disk space. In the project’s Windows test, it used about 220 MiB of memory after 60 page turns. <a href="https://github.com/Thrpro/Quran-reader#small-and-light-measured">See the test results</a>.</p></details>
+<details><summary>Which computers are supported?</summary><p>Use macOS 11 or later, 64-bit Windows 10 or 11, or a recent Linux distribution. The Mac app supports Intel and Apple silicon. Voice practice requires Apple silicon on Mac.</p></details>
+<details><summary>Can I switch between Arabic and English?</summary><p>Yes. Both languages are available for the app interface. You can also open an English translation beside the Arabic page.</p></details>
+</section>
+<section class="end"><img src="assets/e95660190255.png" alt=""><h2>Ready to start reading?</h2><button class="primary" onclick="downloads.showModal()">Download for free</button></section>
+</main><footer><strong>Quran Mushaf Reader</strong><a href="https://github.com/Thrpro/Quran-reader/blob/main/PRIVACY.md">Privacy</a><a href="https://github.com/Thrpro/Quran-reader/issues">Support</a><a href="https://github.com/Thrpro/Quran-reader">GitHub</a></footer>
+<dialog id="downloads"><button class="close" aria-label="Close">×</button><h2>Download free</h2><div id="systems"></div><a class="all" href="https://github.com/Thrpro/Quran-reader/releases/latest">All releases and checksums on GitHub</a></dialog>
+<dialog id="viewer"><button class="close" aria-label="Close">×</button><div id="media"></div><h3></h3><p></p><div id="controls"></div></dialog>
+
+<script>const embedded={"search-mac.mp4": "assets/68d14ef3bd47.mp4", "tafsir-mac.mp4": "assets/4e91b105f96e.mp4", "page-turn-mac.mp4.jpg": "assets/36e17f8b6f87.webp", "page-turn-mac.mp4": "assets/bfb268987ece.mp4", "tafsir-mac.mp4.jpg": "assets/40f4dabad4a1.webp", "search-mac.mp4.jpg": "assets/95374a932464.webp", "listening-mac.mp4.jpg": "assets/f51608ef275d.webp", "listening-mac.mp4": "assets/00a2578a381c.mp4", "recite-mac.mp4.jpg": "assets/fe99a4fd7657.webp", "recite-mac.mp4": "assets/5177144931d7.mp4"};
+const paths={
+read:'M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20',
+tafsir:'M4 19V5Q4 3 7 3H20V17H7Q2 18 5 21H20M18 17V21M9 8H15M9 12H13',
+listen:'M3 16V12a9 9 0 0118 0V16M3 14Q3 12 7 13V21Q3 21 3 18ZM21 14Q21 12 17 13V21Q21 21 21 18Z',
+search:'M17 10a7 7 0 11-14 0 7 7 0 0114 0M15 15L21 21',
+recite:'M9 5a3 3 0 016 0V12a3 3 0 01-6 0ZM5 11a7 7 0 0014 0M12 18V22M9 22H15',
+down:'M6 9L12 15 18 9',play:'M22 12a10 10 0 11-20 0 10 10 0 0120 0M10 8L16 12 10 16Z',
+expand:'M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15',
+git:'M9 22V19C4 21 4 17 2 17M9 19V17C3 16 1 11 5 7Q4 5 5 3L9 5Q12 4 15 5L19 3Q20 5 19 7C23 12 20 16 15 17V22',
+Mac:'M17.1 12.5c0-2 1.1-3.6 3-4.7-1.1-1.5-2.8-2.3-4.7-2.3-1.9 0-3.1 1-4.2 1-1 0-2.6-1-4.2-.9C3.6 5.7 1.6 9 2 13c.4 4 3.3 9.7 6 9.7 1.4 0 2.2-.9 3.9-.9 1.8 0 2.3.9 4 .9 2.2 0 4.3-3.5 5.1-6-2.2-.8-3.9-2.2-3.9-4.2ZM16.7 0c-3 .3-5.1 2.6-5 5.2 2.7.2 5-2.5 5-5.2Z',
+Windows:'M2 2H11V11H2ZM13 2H22V11H13ZM2 13H11V22H2ZM13 13H22V22H13Z',
+Linux:'M3 3H21V21H3ZM7 8L11 12 7 16M13 16H17',download:'M12 3V16M6 10L12 16 18 10M3 16V21H21V16',github:'M9 22v-3.5C4 20 4 16 2 16m13 6v-4a3 3 0 0 0-1-2.4c3.6-.4 7-1.8 7-7a5.4 5.4 0 0 0-1.5-3.7 4.9 4.9 0 0 0-.2-3.4S18 1 15 3a14 14 0 0 0-6 0C6 1 4.7 1.5 4.7 1.5a5 5 0 0 0-.2 3.4A5.4 5.4 0 0 0 3 8.6c0 5.2 3.4 6.6 7 7A3 3 0 0 0 9 18v4',out:'M6 18L18 6M6 6H18V18',verified:'M12 2C8 5 5 5 3 5V11Q3 18 12 22Q21 18 21 11V5Q16 5 12 2ZM8 12L11 15L16 9',feather:'M21 3Q11 1 6 8Q3 12 5 19Q17 21 19 12H14L20 9Z M3 22L13 10'}
+const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24" '+(['Mac','Windows'].includes(k)?'fill="currentColor"':'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"')+'><path d="'+paths[k]+'"/></svg>'
+document.querySelectorAll('i').forEach(i=>i.innerHTML=icon(i.dataset.icon))
+const data=[
+['Read','page-turn','Read at your own pace','Drag a corner, swipe with two fingers or use the arrow keys. The Arabic script stays sharp as you resize the window.'],
+['Tafsir','tafsir','Keep the ayah in view','Right-click an ayah to open commentary or a translation beside it. Compare the meaning with the Arabic without losing your place.'],
+['Listen','listening','Follow the recitation','Each ayah lights up as it plays. Choose a reciter, slow down the reading or repeat a passage to learn it by heart.'],
+['Search','search','Find your place','Search by surah name in Arabic or English, look up words in the Quran or jump directly to a page, juz or hizb.'],
+['Recite','recite','Recite from memory','Watch the words appear on page 76 as the reader recites from memory. Recite is in beta and requires Apple silicon on Mac.']]
+const $=s=>document.querySelector(s),video=$('video'),shot=$('.screen img'),viewer=$('#viewer'),downloads=$('#downloads')
+const keys=data.map(row=>row[0].toLowerCase())
+if(ar){
+ document.title='قارئ المصحف — تطبيق مجاني لماك وويندوز ولينكس'
+ $('meta[name=description]').content='اقرأ القرآن دون اتصال بالإنترنت، وتصفّح التفسير واستمع إلى التلاوة آيةً آيةً على حاسوبك.'
+ const copy={
+ '.brand':'قارئ المصحف','nav a':'المزايا','nav a:nth-child(2)':'الأسئلة الشائعة','nav a:nth-child(3)':'التثبيت','.small':'تنزيل',
+ 'h1':'تطبيق مصحف جميل <em>لحاسوبك</em>',
+ '.intro':'اقرأ صفحات المصحف كاملة، واطّلع على التفسير، وتابع الآيات أثناء التلاوة. التطبيق مجاني ومفتوح المصدر، بلا إعلانات ولا حاجة إلى حساب.',
+ '#mainDownload':'تنزيل مجاني','.platform':'جميع الأنظمة',
+ '#faq h2':'الأسئلة الشائعة','.end h2':'هل أنت مستعد للقراءة؟','.end button':'نزّل التطبيق مجانًا',
+ 'footer strong':'قارئ المصحف','footer a':'الخصوصية','footer a:nth-of-type(2)':'الدعم',
+ '#downloads h2':'تنزيل مجاني','.all':'جميع ملفات التنزيل وقيم التحقق على GitHub'
+ }
+ for(const [selector,value] of Object.entries(copy)){
+ const node=$(selector)
+ if(node.querySelector('img,i')){[...node.childNodes].find(x=>x.nodeType===3).textContent=value}
+ else node.innerHTML=value
+ }
+ const labels={'#tabs':'استعراض المزايا','video':'تقليب صفحات المصحف','#expand':'تكبير العرض','.close':'إغلاق'}
+ for(const [selector,value] of Object.entries(labels))document.querySelectorAll(selector).forEach(el=>el.setAttribute('aria-label',value))
+ const qa=[
+ ['هل قارئ المصحف مجاني؟','نعم، التطبيق مجاني ومفتوح المصدر، بلا إعلانات أو اشتراكات أو تسجيل دخول. يمكنك الاطّلاع على ','الشيفرة المصدرية على GitHub'],
+ ['هل يمكنني القراءة والاستماع دون إنترنت؟','تعمل القراءة والبحث وكتب التفسير المرفقة دون اتصال. للاستماع دون إنترنت، افتح مدير التنزيلات من الخيارات ونزّل السورة بصوت القارئ الذي تفضّله.'],
+ ['ما مصدر النص القرآني؟','النص وتنسيق الصفحات من المكتبة القرآنية الشاملة (QUL) التابعة لترتيل. ويُعرض النص بخط DigitalKhatt. تعرّف على ','طريقة التحقق من نسختك'],
+ ['ما حجم التطبيق واستهلاكه للذاكرة؟','بُني التطبيق بلغة Rust ليعمل مباشرة على الحاسوب. ويشغل نحو ١٣٠ ميغابايت من مساحة التخزين. في اختبار المشروع على ويندوز، بلغ استهلاك الذاكرة نحو ٢٢٠ ميبيبايت بعد تقليب ٦٠ صفحة. ','اطّلع على نتائج الاختبار'],
+ ['ما الأنظمة المدعومة؟','يعمل التطبيق على macOS 11 فأحدث، وويندوز 10 و11 بنواة 64 بت، وتوزيعات لينكس الحديثة. يدعم ماك بمعالجات Intel وApple silicon، وتتطلب ميزة التسميع على ماك معالج Apple silicon.'],
+ ['هل يمكنني التبديل بين العربية والإنجليزية؟','نعم، تتوفّر واجهة التطبيق باللغتين. ويمكنك أيضًا عرض ترجمة إنجليزية لمعاني الآيات بجانب الصفحة العربية.']]
+ document.querySelectorAll('details').forEach((d,i)=>{
+ const [q,a,link]=qa[i],p=d.querySelector('p'),anchor=p.querySelector('a')
+ d.querySelector('summary').textContent=q;p.textContent=a
+ if(anchor){anchor.textContent=link;p.append(anchor,'.')}
+ })
+ const tour=[
+ ['القراءة','تصفّح المصحف بسهولة','اسحب زاوية الصفحة، أو مرّر بإصبعين، أو استخدم مفاتيح الأسهم. يبقى الخط واضحًا مهما غيّرت حجم النافذة.'],
+ ['التفسير','التفسير بجانب الآية','انقر بزر الفأرة الأيمن على أي آية لعرض تفسيرها أو ترجمة معانيها دون أن تفقد موضعك في الصفحة.'],
+ ['الاستماع','تابع التلاوة آيةً آيةً','تُظلَّل الآية أثناء تلاوتها. اختر القارئ، أو أبطئ التلاوة، أو كرّر مقطعًا حتى تحفظه.'],
+ ['البحث','انتقل إلى موضعك','ابحث بكلمات من الآيات أو باسم السورة بالعربية أو الإنجليزية، أو انتقل إلى صفحة أو جزء أو حزب.'],
+ ['التسميع','راجع ما حفظت','شاهد كيف تظهر كلمات الصفحة ٧٦ مع تلاوة القارئ من حفظه. ميزة التسميع تجريبية، وتتطلب على ماك معالج Apple silicon.']]
+ tour.forEach(([label,h,p],n)=>data[n]=[label,data[n][1],h,p])
+}
+if(ar){document.querySelectorAll('[data-ar]').forEach(e=>e.innerHTML=e.dataset.ar);document.querySelectorAll('[data-ar-alt]').forEach(e=>e.alt=e.dataset.arAlt);document.querySelectorAll('[data-ar-label]').forEach(e=>e.setAttribute('aria-label',e.dataset.arLabel))}
+const langLink=$('#language')
+if(ar){langLink.href='?lang=en';langLink.lang='en';langLink.textContent='English'}
+langLink.onclick=()=>preference('language',langLink.lang)
+paths.moon='M21 13A9 9 0 0111 3 9 9 0 1021 13Z'
+paths.sun='M16 12a4 4 0 11-8 0 4 4 0 018 0M12 2V4M12 20V22M2 12H4M20 12H22M5 5L6 6M18 18L19 19M5 19L6 18M18 6L19 5'
+paths.night=paths.moon
+function mode(){
+ const dark=root.dataset.mode==='dark',b=$('#mode')
+ b.innerHTML=icon(dark?'sun':'moon')
+ b.title=dark?(ar?'المظهر الفاتح':'Light mode'):(ar?'المظهر الداكن':'Dark mode')
+ b.setAttribute('aria-label',b.title)
+ b.onclick=()=>{root.dataset.mode=dark?'light':'dark';preference('mode',root.dataset.mode);mode();}
+}
+mode()
+let current=0, visible=false, paused=matchMedia('(prefers-reduced-motion: reduce)').matches
+const bar=document.createElement('div')
+bar.className='transport'
+const toggle=document.createElement('button'),again=document.createElement('button')
+again.textContent=ar?'إعادة العرض':'Replay'
+bar.append(toggle,again)
+$('.screen').after(bar)
+bar.append($('#expand'))
+function sync(){
+ const play=visible&&!paused&&!document.hidden&&!document.querySelector('dialog[open]')
+ if(play)video.play().catch(()=>{if(video.paused)label()})
+ else video.pause()
+ label()
+}
+function label(){toggle.textContent=video.paused?(ar?'تشغيل':'Play'):(ar?'إيقاف مؤقت':'Pause')}
+video.onplaying=video.onpause=label
+toggle.onclick=()=>{paused=!video.paused;sync()}
+again.onclick=()=>{video.currentTime=0;paused=false;sync()}
+function choose(n,large=false){
+ const [name,file,title,body]=data[n],group=large?$('#controls'):$('#tabs')
+ Array.from(group.children).forEach((b,i)=>b.setAttribute('aria-pressed',i===n))
+ $(large?'#viewer h3':'.caption h2').textContent=title
+ $(large?'#viewer p':'.caption p').textContent=body
+ const key=file+'-mac.mp4',src=embedded[key],poster=embedded[key+'.jpg']
+ if(large){
+ $('#media').style.aspectRatio=n===0?'160/91':'59/32'
+
+ const el=document.createElement('video')
+ el.muted=el.loop=el.controls=el.playsInline=el.autoplay=true
+ el.src=src;el.poster=poster;el.setAttribute('aria-label',title)
+ $('#media').replaceChildren(el)
+ }else{
+ current=n;video.pause()
+
+
+
+ $('.screen').style.aspectRatio=$('#media').style.aspectRatio=n===0?'160/91':'59/32'
+ video.setAttribute('aria-label',title);video.loop=true;video.muted=true
+ video.poster=poster
+ if(video.getAttribute('src')!==src)video.src=src
+ else video.currentTime=0
+ sync()
+ }}
+data.forEach(([name],n)=>[false,true].forEach(large=>{
+ let b=document.createElement('button');b.innerHTML=(large?'':icon(keys[n]))+name;b.onclick=()=>choose(n,large);$(large?'#controls':'#tabs').append(b)
+}))
+choose(0)
+new IntersectionObserver(([e])=>{visible=e.intersectionRatio>=.34;sync()},{threshold:[0,.34]}).observe($('.screen'))
+document.addEventListener('visibilitychange',sync)
+document.querySelectorAll('dialog').forEach(d=>new MutationObserver(sync).observe(d,{attributes:true,attributeFilter:['open']}))
+function show(n){video.pause();viewer.showModal();choose(n,true)}
+$('#expand').onclick=()=>show(current)
+viewer.onclose=()=>$('#media').replaceChildren()
+document.querySelectorAll('dialog').forEach(d=>{d.querySelector('.close').onclick=()=>d.close();d.onclick=e=>{if(e.target===d&&e.clientX<d.getBoundingClientRect().left||e.clientX>d.getBoundingClientRect().right)d.close()}})
+const mobile=/Android|iPhone|iPad/.test(navigator.userAgent)||navigator.maxTouchPoints>1&&/Mac/.test(navigator.platform)
+const latest='https://github.com/Thrpro/Quran-reader/releases/latest',os=/Android|iPhone|iPad/.test(navigator.userAgent)||navigator.maxTouchPoints>1&&/Mac/.test(navigator.platform)?'':/Mac/.test(navigator.platform)?'Mac':/Win/.test(navigator.platform)?'Windows':/Linux/.test(navigator.platform)?'Linux':''
+const patterns={Mac:/\.dmg$/i,Windows:/Setup-x64.*\.exe$/i,Linux:/\.AppImage$/i}
+function links(assets){
+ $('#systems').replaceChildren()
+ for(let key in patterns){
+ let a=document.createElement('a'),match=assets.find(x=>patterns[key].test(x.name))
+ a.href=match?.browser_download_url||latest;a.innerHTML=icon(key)+(ar?'تنزيل لنظام '+({Mac:'ماك',Windows:'ويندوز',Linux:'لينكس'})[key]:'Download for '+key);$('#systems').append(a)
+ if(key===os){$('#mainDownload').innerHTML=a.innerHTML;$('#mainDownload').href=a.href}
+ const card=document.querySelector('#install [data-system="'+key+'"] .dl')
+ if(card){card.href=a.href
+  const kind={Mac:'.dmg',Windows:'.exe',Linux:'AppImage'}[key],size=match?Math.round(match.size/1e6)+(ar?' ميغابايت':' MB'):''
+  card.innerHTML=icon(key)+'<span class="t">'+(ar?'تنزيل لنظام '+({Mac:'ماك',Windows:'ويندوز',Linux:'لينكس'})[key]:'Download for '+key)+'<small>'+kind+(size?(ar?'، ':', ')+'\u2068'+size+'\u2069':'')+'</small></span>'}
+ }}
+function release(j){}
+{const tabs=$('#ostabs'),names={Windows:'Windows',Mac:'macOS',Linux:'Linux'}
+ const pick=k=>{tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.os===k));document.querySelectorAll('#install .panel').forEach(p=>p.hidden=p.dataset.system!==k)}
+ for(const k of ['Windows','Mac','Linux']){const b=document.createElement('button');b.type='button';b.dataset.os=k;b.innerHTML=icon(k)+names[k];b.onclick=()=>pick(k);tabs.append(b)}
+ pick(os||'Windows')}
+links([])
+if(mobile){
+ const b=$('#mainDownload'),page='https://thrpro.github.io/Quran-reader/'
+ b.innerHTML=icon('download')+(ar?'أرسل الرابط إلى حاسوبك':'Send the link to your computer')
+ $('#release').textContent=ar?'التطبيق لماك وويندوز ولينكس. افتح هذه الصفحة على حاسوبك للتنزيل.':'This app is for Mac, Windows and Linux. Open this page on your computer to download it.'
+ b.onclick=async e=>{e.preventDefault()
+  try{if(navigator.share){await navigator.share({title:'Quran Mushaf Reader',url:page});return}
+   await navigator.clipboard.writeText(page);b.textContent=ar?'نُسخ الرابط':'Link copied'}
+  catch(err){if(err&&err.name!=='AbortError')b.textContent=page}}
+}else if(!os)$('#mainDownload').onclick=e=>{e.preventDefault();downloads.showModal()}
+fetch('https://api.github.com/repos/Thrpro/Quran-reader/releases/latest',{credentials:'omit',referrerPolicy:'no-referrer'}).then(r=>r.json()).then(j=>{if(Array.isArray(j.assets)){links(j.assets);if(!mobile)release(j)}}).catch(()=>{})
+
+</script></body></html>
